@@ -113,6 +113,10 @@ declare module 'claude-code' {
 
       // [state: more]
     }
+    /** Read only: the sakura-desk glance in the same strip, to leave it room. */
+    'sakura-desk': {
+      glance: Shaped<unknown>
+    }
     /** Read only: whether the sakura-hanami strip is up, to join its row. */
     'sakura-hanami': {
       readings: Shaped<unknown>

@@ -51,6 +51,7 @@ import {
   REDIRECT_URI,
   settingsOf,
   STRIP_COLUMNS,
+  deskColumns,
   fitWords,
   SIGNED_OUT,
   tokenError,
@@ -70,6 +71,8 @@ const playback = atom({ plugin: 'sakura-spotify', key: 'playback' } as const, SI
   shape: 'playback-1',
 })
 // The sakura-hanami strip, when that mod runs: the song joins its row.
+// The sakura-desk glance, when that mod runs: it shares the strip, so the song leaves it room.
+const deskGlance = atom({ plugin: 'sakura-desk', key: 'glance' } as const, null, { shape: 'glance-1' })
 const sakuraReadings = atom({ plugin: 'sakura-hanami', key: 'readings' } as const, null, {
   shape: 'readings-1',
 })
@@ -266,7 +269,7 @@ async function part($: EngineInterface, e: RenderInput<'AbovePrompt'>, isJoined:
   const volume = canPlay ? pb.volume : undefined
   // Cut to the room the row has: a title wider than the window widened the
   // part past its edge and carried the hover rows above it out of sight.
-  const room = e.props.bodyColumns - lead.length - (isJoined ? STRIP_COLUMNS : 0)
+  const room = e.props.bodyColumns - lead.length - (isJoined ? STRIP_COLUMNS + deskColumns(await read($, deskGlance).catch(() => null)) : 0)
   const words = fitWords(`${lineOf(now, shown).slice(2)}${pb.liked === true ? ' ♥' : ''}`, room)
   const ctx: BandContext = { e, now, pb, shown, canPlay, isJoined, lead }
   const before = settings.controls ? await featuresBand($, 'controls-start', ctx) : []

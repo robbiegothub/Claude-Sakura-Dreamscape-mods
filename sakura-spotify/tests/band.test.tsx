@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { fitWords, STRIP_COLUMNS } from '../hooks/spotify'
+import { deskColumns, fitWords, STRIP_COLUMNS } from '../hooks/spotify'
 
 import { BAND, playingSession, TRACK } from './kit'
 
@@ -33,4 +33,12 @@ test('a long title is cut short, so the part stays in the window with its hover 
     expect(part?.props.minWidth).toBe(undefined)
     await ui.unmount()
   }
+})
+
+test('the song leaves room for the sakura-desk glance in the same strip', () => {
+  expect(deskColumns(null)).toBe(0)
+  expect(deskColumns({ parts: {} })).toBe(0)
+  expect(deskColumns('odd')).toBe(0)
+  // ⎇ main ●3 (9) and ◷ 18m (5), two apart, three before: 19.
+  expect(deskColumns({ parts: { git: '⎇ main ●3', focus: '◷ 18m' } })).toBe(19)
 })

@@ -6,10 +6,14 @@ import type { Song } from '../types'
 
 export const REDIRECT_URI = 'http://127.0.0.1:8763/callback'
 export const SCOPES =
-  'user-read-currently-playing user-read-playback-state user-modify-playback-state user-library-read user-library-modify'
+  'user-read-currently-playing user-read-playback-state user-modify-playback-state user-library-read user-library-modify playlist-modify-private user-read-recently-played'
 
 /** The permission liking a song needs; a sign-in from before the like button lacks it. */
 export const LIKE_SCOPE = 'user-library-modify'
+/** The permission the session soundtrack's private playlist needs. */
+export const PLAYLIST_SCOPE = 'playlist-modify-private'
+/** The permission the side panel's "recently played" needs. */
+export const RECENT_SCOPE = 'user-read-recently-played'
 export const ACCOUNTS = 'https://accounts.spotify.com'
 export const API = 'https://api.spotify.com/v1'
 

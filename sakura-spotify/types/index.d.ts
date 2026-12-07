@@ -64,6 +64,12 @@ export type UpNext = {
   at: number
 }
 
+/** A song from "recently played", with when it finished. */
+export type Played = Track & {
+  /** When it was played, ms since the epoch. */
+  playedAt: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'sakura-spotify': {
@@ -82,7 +88,16 @@ declare module 'claude-code' {
 
       // [state: soundtrack]
 
-      // [state: panel]
+      /** The side panel's "recently played", newest first; null until read. */
+      recent: Shaped<Played[] | null>
+      /** The song now playing's picture (i.scdn.co), for the side panel; null for none. */
+      nowArt: Shaped<string | null>
+
+      // [state: panel-view]
+
+      // [state: panel-data]
+
+      // [state: panel-art]
 
       // [state: more]
     }

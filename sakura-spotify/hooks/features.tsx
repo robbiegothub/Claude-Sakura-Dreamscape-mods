@@ -26,7 +26,11 @@ import { checkLiked } from './like'
 
 // [import: devices]
 
-// [import: panel]
+// [import: panel-view]
+
+// [import: panel-data]
+
+// [import: panel-art]
 
 // [import: more]
 
@@ -43,7 +47,11 @@ export function featuresRegister(on: On): void {
 
   // [register: devices]
 
-  // [register: panel]
+  // [register: panel-view]
+
+  // [register: panel-data]
+
+  // [register: panel-art]
 
   // [register: more]
 }
@@ -62,7 +70,11 @@ export async function featuresOnPlayer($: EngineInterface, look: PlayerLook): Pr
 
   // [player: devices]
 
-  // [player: panel]
+  // [player: panel-view]
+
+  // [player: panel-data]
+
+  // [player: panel-art]
 
   // [player: more]
 }
@@ -83,7 +95,11 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
 
     // [sp: devices]
 
-    // [sp: panel]
+    // [sp: panel-view]
+
+    // [sp: panel-data]
+
+    // [sp: panel-art]
 
     // [sp: more]
 
@@ -114,7 +130,11 @@ export function isFeatureVerb(verb: string): boolean {
 
     // [verbs: devices]
 
-    // [verbs: panel]
+    // [verbs: panel-view]
+
+    // [verbs: panel-data]
+
+    // [verbs: panel-art]
 
     // [verbs: more]
   ]
@@ -135,7 +155,11 @@ export function featuresSpUsages(): string[] {
 
     // [usage: devices]
 
-    // [usage: panel]
+    // [usage: panel-view]
+
+    // [usage: panel-data]
+
+    // [usage: panel-art]
 
     // [usage: more]
   ]

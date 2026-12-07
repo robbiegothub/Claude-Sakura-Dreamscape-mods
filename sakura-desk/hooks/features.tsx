@@ -21,6 +21,7 @@ import type { InputOf, On } from './core'
 
 // [import: activity]
 import { activityHover, activitySessionStart, activityToolEnd, activityToolStart, activityTurnComplete, activityTurnStart } from './activity'
+import { chimeTurnComplete } from './chime'
 
 // [import: focus]
 
@@ -100,6 +101,7 @@ export async function featuresTurnComplete($: EngineInterface, e: InputOf<'turn.
 
   // [turn-complete: activity]
   await activityTurnComplete($, e)
+  chimeTurnComplete($, e)
 
   // [turn-complete: more]
 }

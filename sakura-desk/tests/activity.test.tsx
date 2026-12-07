@@ -8,17 +8,19 @@ import {
   serverName,
   toolLabel,
 } from '../hooks/activity'
+import { CHIME_ASSET, CHIME_DELAY_MS } from '../hooks/chime'
 
 import type { Engine, On } from './kit'
 import { BAND, NOW, startSession } from './kit'
 
 // What Claude is doing: the piece's words per tool, its time, how often it is
-// written, and that it goes when the reply completes.
+// written, and that it goes when the reply completes; and the done chime.
 
-/** A session with a mocked clock, turns answered, and each tool call held until let go. */
+/** A session with a mocked clock, turns answered, sounds heard, and each tool call held until let go. */
 async function desk($: Engine, on: On) {
   const clock = mock.clock(on, { now: NOW })
   const held: (() => void)[] = []
+  const played: unknown[] = []
   let glanceWrites = 0
 
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
@@ -29,8 +31,12 @@ async function desk($: Engine, on: On) {
       await new Promise<void>(resolve => held.push(resolve))
     }
 
-
     return { result: {} }
+  })
+  on('audio.play', (_, e) => {
+    played.push(e.clip)
+
+    return { value: undefined }
   })
   on('state.set', (_, e, next) => {
     if (e.plugin === 'sakura-desk' && e.key === 'glance') {
@@ -46,6 +52,8 @@ async function desk($: Engine, on: On) {
     /** Lets the oldest held tool call finish. */
     release: () => held.shift()?.(),
     writes: () => glanceWrites,
+    /** The clips played so far. */
+    played: () => played,
   }
 }
 
@@ -231,4 +239,44 @@ test('with the activity setting off, nothing shows and no timer writes', { optio
   expect(await glanceLine($)).toBe(undefined)
   expect(writes()).toBe(0)
   await complete($, 60_000)
+})
+
+test('a long reply done rings one soft chime, a moment after its end', async ($, on) => {
+  const { clock, played } = await desk($, on)
+
+  await $.turn.start({ text: 'build it', turnId: 't1' })
+  await clock.advance(75_000)
+  await complete($, 75_000)
+  expect(played()).toEqual([])
+  await clock.advance(CHIME_DELAY_MS)
+  expect(played()).toEqual([{ asset: CHIME_ASSET }])
+  await clock.advance(60_000)
+  expect(played().length).toBe(1)
+})
+
+test('no chime for a short reply, a subagent’s, or one interrupted or failed', async ($, on) => {
+  const { clock, played } = await desk($, on)
+
+  await complete($, 59_000)
+  await complete($, 90_000, 'a1')
+  await $.turn.complete({ answer: '', durationMs: 90_000, isAborted: true, turnId: 't2', reason: 'aborted' })
+  await $.turn.complete({ answer: '', durationMs: 90_000, isAborted: false, turnId: 't3', reason: 'error' })
+  await clock.advance(10_000)
+  expect(played()).toEqual([])
+})
+
+test('with the chime off, no sound', { options: { chime: false } }, async ($, on) => {
+  const { clock, played } = await desk($, on)
+
+  await complete($, 120_000)
+  await clock.advance(10_000)
+  expect(played()).toEqual([])
+})
+
+test('the chime keeps to its own setting: on with the activity piece off', { options: { activity: false } }, async ($, on) => {
+  const { clock, played } = await desk($, on)
+
+  await complete($, 120_000)
+  await clock.advance(CHIME_DELAY_MS)
+  expect(played()).toEqual([{ asset: CHIME_ASSET }])
 })

@@ -17,7 +17,7 @@ Two mods for [Claude Code](https://claude.com/claude-code) that turn the desktop
   - **seven festival lanterns** go out one by one as you use your **weekly limit**,
   - **the paper slip** on the branch takes the shape of the **model** you're using (haiku, sonnet, opus, fable).
 
-  A strip above the prompt shows the same at a glance (hover it for exact numbers), and `/omikuji` draws a fortune slip with every figure.
+  A strip above the prompt shows the same at a glance (hover it for exact numbers), and `/omikuji` draws a fortune slip with every figure. When the branch is nearly bare, a 🧹 button in the strip runs `/compact` in one click. Press the speaker in the session's title bar for a quiet garden ambience: a soft breeze and sparse wind chimes, with small chimes when you send and when Claude finishes.
 - **sakura-spotify**, optional: what's playing on Spotify, `♪ drifting by: title — artist`, in the same strip, with pause, skip, volume and a ♡ to like the song when you hover it. With sakura-hanami on, a paper boat carrying the song's title crosses the water over the length of the song, and each new song tints the light.
 
 Each mod works on its own; turn either off in `/plugin` without touching the other.
@@ -62,9 +62,19 @@ Each person uses their own Spotify app, so nobody's keys are shared:
 3. In Claude Code, run `/spotify-login <client-id>` and open the link it gives.
 4. After you approve, the browser goes to `http://127.0.0.1:8763/callback?code=…` and says it can't connect. That's expected. Copy the whole address and run `/spotify-login <that address>`.
 
-Commands: `/spotify` shows the connection, `/spotify-logout` disconnects and deletes the stored sign-in.
+Commands:
+
+- `/sp next`, `/sp pause`, `/sp play`, `/sp like`, `/sp vol 40`: control Spotify without leaving the keyboard.
+- `/spotify` shows the connection; `/spotify-logout` disconnects and deletes the stored sign-in.
 
 Pause, skip and volume need Spotify Premium; without it the band just shows the song. The ♡ like button works on any account and adds the song to your Liked Songs (a ♥ shows after liked songs). Some devices (many phones and speakers) refuse outside volume changes, and the volume bars then hide.
+
+## Settings
+
+Both mods have settings you change in each mod's entry in `/plugin`, with no code to edit:
+
+- **sakura-hanami:** film grain, light circles, the paper boat, motion (`gentle`, or `still` for a calmer scene), the strip above the prompt, and the ambient sound. See [its README](sakura-hanami/README.md#settings).
+- **sakura-spotify:** the band, the hover controls, joining the sakura strip or keeping its own row, and the sign-in hint. See [its README](sakura-spotify/README.md#settings).
 
 ## Privacy
 

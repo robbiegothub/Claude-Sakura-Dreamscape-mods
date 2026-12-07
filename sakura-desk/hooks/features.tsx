@@ -18,6 +18,7 @@ import type { InputOf, On } from './core'
 // - featuresHover: lines that open above the glance on hover (details, buttons)
 
 // [import: git]
+import { gitDesk, gitHover, gitPromptSubmit, gitSessionStart, gitToolEnd, gitTurnComplete } from './git'
 
 // [import: activity]
 import { activityHover, activitySessionStart, activityToolEnd, activityToolStart, activityTurnComplete, activityTurnStart } from './activity'
@@ -63,6 +64,7 @@ export async function featuresSessionStart($: EngineInterface): Promise<void> {
   void $
 
   // [session-start: git]
+  await gitSessionStart($)
 
   // [session-start: activity]
   await activitySessionStart($)
@@ -90,6 +92,7 @@ export async function featuresPromptSubmit($: EngineInterface, e: InputOf<'promp
   void e
 
   // [prompt-submit: git]
+  await gitPromptSubmit($)
 
   // [prompt-submit: activity]
 
@@ -120,6 +123,7 @@ export async function featuresTurnComplete($: EngineInterface, e: InputOf<'turn.
   void e
 
   // [turn-complete: git]
+  await gitTurnComplete($, e)
 
   // [turn-complete: activity]
   await activityTurnComplete($, e)
@@ -144,6 +148,7 @@ export async function featuresToolEnd($: EngineInterface, e: InputOf<'tool.call'
   void ms
 
   // [tool-end: git]
+  await gitToolEnd($, e)
 
   // [tool-end: activity]
   await activityToolEnd($, e)
@@ -158,6 +163,8 @@ export async function featuresDesk($: EngineInterface, verb: string, words: stri
 
   switch (verb) {
     // [desk: git]
+    case 'git':
+      return gitDesk($)
 
     // [desk: focus]
 
@@ -178,6 +185,7 @@ export async function featuresDesk($: EngineInterface, verb: string, words: stri
 export function isFeatureDeskVerb(verb: string): boolean {
   const words: string[] = [
     // [desk-verbs: git]
+    'git',
 
     // [desk-verbs: focus]
 
@@ -197,6 +205,7 @@ export function isFeatureDeskVerb(verb: string): boolean {
 export function featuresDeskUsages(): string[] {
   return [
     // [desk-usage: git]
+    'git',
 
     // [desk-usage: focus]
 
@@ -225,6 +234,7 @@ export async function featuresHover($: EngineInterface, e: RenderInput<'AbovePro
   drawn.push(await focusHover($, e, lead))
 
   // [hover: git]
+  drawn.push(await gitHover($, e, lead))
 
   // [hover: more]
 

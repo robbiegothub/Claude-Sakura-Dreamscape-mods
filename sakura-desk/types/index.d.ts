@@ -20,6 +20,8 @@ declare module 'claude-code' {
       // [state: activity]
 
       // [state: focus]
+      /** The /timer focus timer running now (a focus or a break); null when none. */
+      focus: Shaped<{ kind: 'focus' | 'break'; minutes: number; startedAt: number; endsAt: number } | null>
 
       // [state: snippets]
 

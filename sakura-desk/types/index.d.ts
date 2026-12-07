@@ -26,6 +26,8 @@ declare module 'claude-code' {
       // [state: notes]
       /** This project's notes, read from the store for the desk pane to draw. */
       notes: Shaped<{ id: string; text: string; at: number }[]>
+      /** This session's bookmarks, newest first; kept with the conversation. */
+      marks: Shaped<{ id: string; name: string; at: number; row: string; words: string }[]>
 
       // [state: more]
     }

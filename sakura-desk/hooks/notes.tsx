@@ -3,19 +3,35 @@ import type { EngineInterface, RenderInput } from 'claude-code'
 
 import type { On } from './core'
 
-// The desk's pane: notes kept per project. `/desk notes` opens or closes it
-// beside the chat, `/desk note <text>` adds a note from the prompt. Quiet like
-// the Spotify panel: dim headings, plain buttons.
+// The desk's pane: notes kept per project, and this session's bookmarks.
+// `/desk notes` opens or closes it beside the chat, `/desk note <text>` adds a
+// note from the prompt, `/mark [name]` names the latest spot in the
+// conversation. Quiet like the Spotify panel: dim headings, plain buttons.
 
 /** A note, kept in `$.store` under its project's key. */
 export type Note = { id: string; text: string; at: number }
 
+/** A named spot in this session's conversation. */
+export type Mark = {
+  id: string
+  name: string
+  /** When it was made, in ms. */
+  at: number
+  /** The transcript row's id (its uuid): what `$.ui.scroll` takes. */
+  row: string
+  /** The first words of the message there. */
+  words: string
+}
+
 const notes = atom({ plugin: 'sakura-desk', key: 'notes' } as const, [], { shape: 'notes-1' })
+const marks = atom({ plugin: 'sakura-desk', key: 'marks' } as const, [], { shape: 'marks-1' })
 
 export const NOTES_PANE = 'desk-notes'
 const TITLE = 'Desk'
 export const NOTES_MAX = 30
 export const NOTE_CHARS = 200
+export const MARKS_MAX = 30
+const WORDS_SHOWN = 8
 
 // ----------------------------------------------------------------- helpers
 
@@ -56,6 +72,20 @@ export function cleanNote(text: string): string {
   return chars.length <= NOTE_CHARS ? line : `${chars.slice(0, NOTE_CHARS - 1).join('').trimEnd()}…`
 }
 
+/** `14:32`, the time a mark is named by when given no name. */
+export function clockName(ms: number): string {
+  const at = new Date(ms)
+
+  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+}
+
+/** The first few words of a message, on one line. */
+export function firstWords(text: string): string {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+
+  return words.length <= WORDS_SHOWN ? words.join(' ') : `${words.slice(0, WORDS_SHOWN).join(' ')}…`
+}
+
 /** A short id, unique enough for one list: the time and a few random letters. */
 function idAt(lead: string, now: number): string {
   return `${lead}${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -63,9 +93,17 @@ function idAt(lead: string, now: number): string {
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-/** The widget's one line: `3 notes`. */
-export function glanceLine(noteCount: number): string {
-  return plural(noteCount, 'note')
+/** The widget's one line: `3 notes · 2 marks`. */
+export function glanceLine(noteCount: number, markCount: number): string {
+  return `${plural(noteCount, 'note')} · ${plural(markCount, 'mark')}`
+}
+
+/** A mark as its row shows it: `14:32 — first words`, or `name · 14:32 — first words`. */
+export function markLabel(mark: Mark): string {
+  const time = clockName(mark.at)
+  const head = mark.name === time ? time : `${mark.name} · ${time}`
+
+  return mark.words === '' ? head : `${head} — ${mark.words}`
 }
 
 /** `text` cut to `width` characters, an ellipsis marking the cut. */
@@ -154,6 +192,59 @@ export async function removeNote($: EngineInterface, id: string): Promise<void> 
   await update($, notes, () => next)
 }
 
+// ------------------------------------------------------------------ marks
+
+/** Whether a row is the `/mark` (or any slash command) the person just typed. */
+function isCommandRow(text: string): boolean {
+  const line = text.trim()
+
+  return line.startsWith('/') || line.includes('<command-name>')
+}
+
+/** `/mark [name]`: names the latest message of the conversation. */
+export async function markCommand($: EngineInterface, args: string): Promise<string> {
+  const rows = await $.session.messages({ last: 6 })
+  const found = 'deny' in rows ? undefined : [...rows].reverse().find(row => row.uuid !== undefined && row.text.trim() !== '' && !isCommandRow(row.text))
+
+  if (found?.uuid === undefined) {
+    return '🌸 nothing to mark yet: the conversation has no message'
+  }
+
+  const now = await $.clock.now()
+  const name = args.replace(/\s+/g, ' ').trim().slice(0, 40) || clockName(now)
+  const mark: Mark = { id: idAt('m', now), name, at: now, row: found.uuid, words: firstWords(found.text) }
+
+  // Kept with the conversation: a resume brings the marks back, /clear drops them.
+  await update($, marks, list => [mark, ...list.filter(one => one.row !== mark.row || one.name !== mark.name)].slice(0, MARKS_MAX), {
+    lasts: 'transcript',
+  })
+
+  return `🌸 marked ${markLabel(mark)}; /desk notes lists the marks`
+}
+
+/** A mark pressed: the conversation scrolls back to its message. */
+export async function goToMark($: EngineInterface, id: string): Promise<void> {
+  const mark = (await read($, marks)).find(one => one.id === id)
+
+  if (mark === undefined) {
+    return
+  }
+
+  // A press is the person's own input, so the engine lets a transcript row
+  // move: the row's id is what its `ui.render` reads as `e.requestId`.
+  let why: string | undefined
+
+  try {
+    why = (await $.ui.scroll({ to: { requestId: mark.row }, block: 'start' })).deny
+  } catch (error) {
+    why = error instanceof Error ? error.message : String(error)
+  }
+
+  if (why !== undefined) {
+    $.ui.toast(`🌸 can’t scroll back to “${mark.name}” (${why}); it began: ${mark.words}`)
+  }
+}
+
 // ------------------------------------------------------------------- pane
 
 async function isOpen($: EngineInterface): Promise<boolean> {
@@ -182,12 +273,13 @@ export async function notesDesk($: EngineInterface, verb: string, words: string[
 async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
   const { Box, Button, Input, Text } = $.ui.resolve(e)
   const noted = await read($, notes)
+  const marked = await read($, marks)
 
   if (e.props.placement === 'widget') {
     return (
       <Box>
         <Text dimColor wrap="truncate-end">
-          {glanceLine(noted.length)}
+          {glanceLine(noted.length, marked.length)}
         </Text>
       </Box>
     )
@@ -218,6 +310,16 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
           </Box>
         ))}
       </Box>
+      <Box key="marks" flexDirection="column" marginTop="md">
+        <Text dimColor>bookmarks</Text>
+        {marked.length === 0 ? (
+          <Text dimColor>/mark names this spot in the conversation</Text>
+        ) : (
+          marked.map(mark => (
+            <Button key={`mark-${mark.id}`} plain dimColor label={cut(markLabel(mark), width)} onPress={() => goToMark($, mark.id)} />
+          ))
+        )}
+      </Box>
     </Box>
   )
 }
@@ -226,9 +328,18 @@ async function drawPane($: EngineInterface, e: RenderInput<'Pane'>) {
 
 export function registerNotes(on: On): void {
   on('ui.render', { component: 'Pane', requestId: NOTES_PANE }, async ($, e) => drawPane($, e))
+
+  on('command.run', { command: 'mark' }, async ($, e) => ({ text: await markCommand($, e.args), isTextDisplayOnly: true }))
 }
 
 export async function notesSessionStart($: EngineInterface): Promise<void> {
+  await $.command.register({
+    name: 'mark',
+    description: 'Name this spot in the conversation, to come back to it from /desk notes',
+    argumentHint: '[name]',
+    immediate: true,
+  })
+
   // Never in the way of the rest of the desk's start: the pane reads them
   // again as it opens.
   try {

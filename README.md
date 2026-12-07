@@ -22,6 +22,15 @@ Two mods for [Claude Code](https://claude.com/claude-code) that turn the desktop
 
 Each mod works on its own; turn either off in `/plugin` without touching the other.
 
+## Platform support
+
+These mods are developed and tested primarily on **Windows**, in the Claude Code desktop app. **macOS support is limited for the time being**, and Linux is untested:
+
+- The scene, the strip and the Spotify band use only Claude Code itself, so they should look the same everywhere, but they have only been checked on Windows.
+- Remembering your Spotify sign-in between sessions uses each system's own secret store: DPAPI on Windows (tested), the login Keychain on macOS and the system keyring (`secret-tool`) on Linux (both untested). If that fails, the mod keeps the sign-in in memory for the session and you run `/spotify-login` again next time.
+
+If something looks off on your system, please open an issue.
+
 ## Install
 
 At the prompt of a Claude Code terminal session:
@@ -59,7 +68,7 @@ Pause, skip and volume need Spotify Premium; without it the band just shows the 
 
 ## Privacy
 
-- No keys or tokens are in this repository. Your Spotify sign-in stays on your computer: on Windows the refresh token is encrypted with DPAPI for your account and kept in the mod's store under your Claude config folder. On macOS and Linux it is kept in memory only, so you sign in again each session.
+- No keys or tokens are in this repository. Your Spotify sign-in stays on your computer: on Windows the refresh token is encrypted with DPAPI for your account and kept in the mod's store under your Claude config folder. On macOS it goes in your login Keychain, and on Linux in the system keyring; the mod's store keeps only a marker saying where. Where none of these works, it is kept in memory only, so you sign in again each session.
 - The Spotify mod talks only to `accounts.spotify.com` and `api.spotify.com`, and polls gently: every 15 s at most while a song plays, less when paused or idle, backing off when offline.
 
 ## License

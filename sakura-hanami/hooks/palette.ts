@@ -1,6 +1,7 @@
 import type { ThemeSetArgs } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
+import { SOUND } from './sound'
 
 // Hanami by day (washi paper, blush cards) and yozakura by night (blossoms
 // under lanterns), both tinted from the same plum-pink hue.
@@ -74,6 +75,9 @@ export const LOOK: ThemeSetArgs = {
     ToolUse: { radius: 10 },
   },
 }
+
+/** The look with its breeze, wind chimes and cues, for the `sound` setting. */
+export const SOUND_LOOK: ThemeSetArgs = { ...LOOK, sound: SOUND }
 
 /** The same look without `style`, for a build that refuses it. */
 export const PLAIN_LOOK: ThemeSetArgs = { colors: theme, backdrop: LOOK.backdrop }

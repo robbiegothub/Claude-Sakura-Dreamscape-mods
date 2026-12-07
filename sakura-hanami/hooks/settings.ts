@@ -15,6 +15,8 @@ export type Settings = {
   motion: 'gentle' | 'still'
   /** The Engawa strip above the prompt. */
   strip: boolean
+  /** The look's quiet breeze, wind chimes and cues, once the speaker in the title bar is on. */
+  sound: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -23,6 +25,7 @@ export const DEFAULTS: Settings = {
   boat: true,
   motion: 'gentle',
   strip: true,
+  sound: true,
 }
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback)
@@ -37,5 +40,6 @@ export function settingsOf(options: PluginOptions | undefined): Settings {
     boat: flag(o.boat, DEFAULTS.boat),
     motion: o.motion === 'still' ? 'still' : 'gentle',
     strip: flag(o.strip, DEFAULTS.strip),
+    sound: flag(o.sound, DEFAULTS.sound),
   }
 }

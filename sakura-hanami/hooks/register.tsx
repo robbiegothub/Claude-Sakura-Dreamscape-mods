@@ -15,10 +15,11 @@ import {
   stripOf,
   untilOf,
 } from './metrics'
-import { LOOK, PLAIN_LOOK, problems, SCENE } from './palette'
+import { LOOK, PLAIN_LOOK, problems, SCENE, SOUND_LOOK } from './palette'
 import { sceneAlt, sceneSvg } from './scene'
 import type { Boat } from './scene'
 import { settingsOf } from './settings'
+import type { Settings } from './settings'
 
 const PLUGIN = 'sakura-hanami'
 const FRESH: SceneKey = { stage: 0, sun: null, lanterns: null, form: 'other' }
@@ -145,6 +146,31 @@ function boatOf(playing: SceneSong, now: number): Boat | null {
   }
 }
 
+/**
+ * Sets the look, with its sound when the setting is on. `$.theme.set` throws
+ * on a sound out of range or too costly, and a build that doesn't take
+ * `sound` or `style` refuses the whole set: each refusal sets it again with
+ * one less, sound first, then the message styles.
+ */
+async function setLook($: EngineInterface, settings: Settings): Promise<void> {
+  if (settings.sound) {
+    try {
+      await $.theme.set(SOUND_LOOK)
+
+      return
+    } catch (error) {
+      $.ui.log(`sakura-hanami: ${String(error)}; setting the look without sound`)
+    }
+  }
+
+  try {
+    await $.theme.set(LOOK)
+  } catch (error) {
+    $.ui.log(`sakura-hanami: ${String(error)}; setting the look without message styles`)
+    await $.theme.set(PLAIN_LOOK)
+  }
+}
+
 function logError($: EngineInterface, error: unknown): void {
   $.ui.log(`sakura-hanami: ${String(error)}`)
 }
@@ -161,12 +187,7 @@ export const register: Register = (on, options) => {
       $.ui.log(unpainted)
     }
 
-    try {
-      await $.theme.set(LOOK)
-    } catch (error) {
-      $.ui.log(`sakura-hanami: ${String(error)}; setting the look without message styles`)
-      await $.theme.set(PLAIN_LOOK)
-    }
+    await setLook($, settings)
 
     await $.command.register({
       name: 'omikuji',

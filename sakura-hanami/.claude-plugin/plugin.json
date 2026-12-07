@@ -1,6 +1,6 @@
 {
   "name": "sakura-hanami",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A pastel sakura dreamscape: the branch blooms with context, the sun and festival lanterns track usage limits, a paper slip names the model, all through soft haze and slow light",
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -33,6 +33,12 @@
       "type": "boolean",
       "title": "Engawa strip",
       "description": "The strip above the prompt: model, context, sky and lanterns",
+      "default": true
+    },
+    "sound": {
+      "type": "boolean",
+      "title": "Sound",
+      "description": "A quiet breeze, wind chimes and soft cues, once the speaker in the session's title bar is on",
       "default": true
     }
   }

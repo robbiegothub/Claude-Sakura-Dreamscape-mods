@@ -1,10 +1,13 @@
 import { expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
+import type { On, ThemeSetArgs } from 'claude-code'
 
 import { sceneOf, stageOf, stripOf } from '../hooks/metrics'
 import { boatLabel, MOOD_COUNT, sceneSvg } from '../hooks/scene'
 import type { Boat, SceneOptions } from '../hooks/scene'
+import { LOOK, PLAIN_LOOK } from '../hooks/palette'
 import { DEFAULTS, settingsOf } from '../hooks/settings'
+import { SOUND } from '../hooks/sound'
 import type { Readings, SceneSong } from '../types'
 
 const BAND = {
@@ -208,7 +211,7 @@ test('every scene stays under the size limit with every setting', () => {
 test('the settings default to today’s look', () => {
   expect(settingsOf({})).toEqual(DEFAULTS)
   expect(settingsOf({ motion: 'restless', grain: 'yes' })).toEqual(DEFAULTS)
-  expect(DEFAULTS).toEqual({ grain: true, bokeh: true, boat: true, motion: 'gentle', strip: true })
+  expect(DEFAULTS).toEqual({ grain: true, bokeh: true, boat: true, motion: 'gentle', strip: true, sound: true })
 
   for (const stage of [0, 3, 5] as const) {
     const key = { stage, sun: 2, lanterns: 4, form: 'haiku' } as const
@@ -331,4 +334,68 @@ test('the band draws the strip and hides the figures until hover', async ($, on)
     expect(figures?.text.includes('84k / 200k')).toBe(true)
     await ui.unmount()
   }
+})
+
+// --------------------------------------------------------------------- sound
+
+/** Starts a session, and returns each look the mod set, in order. */
+async function startSession($: Engine, on: On, refuse: (look: ThemeSetArgs) => boolean = () => false) {
+  const looks: ThemeSetArgs[] = []
+  // Beneath the mod: the host's own check runs above, so a sound out of range
+  // or too costly never reaches here; `refuse` plays an older build.
+  on('theme.set', (_, e) => {
+    looks.push(e)
+
+    if (refuse(e)) {
+      throw new Error('this build does not take that attribute')
+    }
+
+    return { value: { isDrawn: true, requestId: 'backdrop' } }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => {
+    throw new Error('no usage in a test')
+  })
+  await $.session.start({ cwd: '/garden', surface: 'desktop', isInteractive: true })
+
+  return looks
+}
+
+test('the look’s sound passes the host’s check and is set first', async ($, on) => {
+  const looks = await startSession($, on)
+  expect(looks.length).toBe(1)
+  expect(looks[0]).toEqual({ ...LOOK, sound: SOUND })
+})
+
+test('the sound stays quiet and sparse', () => {
+  const layers = SOUND.ambience?.layers ?? []
+  let perSecond = 0
+
+  for (const layer of layers) {
+    expect((layer.gain ?? 0.5) <= 0.12).toBe(true)
+    perSecond += 'scatter' in layer ? layer.scatter : 0
+  }
+
+  // About one chime in ten seconds, all told.
+  expect(perSecond > 0 && perSecond <= 0.1).toBe(true)
+
+  for (const cue of Object.values(SOUND.cues ?? {})) {
+    for (const layer of cue.layers) {
+      expect((layer.gain ?? 0.5) <= 0.3).toBe(true)
+      expect((layer.release ?? 0.4) <= 3).toBe(true)
+    }
+  }
+
+  // No cue for a tool call, which comes often, or a click.
+  expect(Object.keys(SOUND.cues ?? {}).sort()).toEqual(['ask', 'compact', 'done', 'error', 'send'])
+})
+
+test('with the sound setting off, the look is set without sound', { options: { sound: false } }, async ($, on) => {
+  const looks = await startSession($, on)
+  expect(looks).toEqual([LOOK])
+})
+
+test('a build that refuses sound, then style, still gets the look', async ($, on) => {
+  const looks = await startSession($, on, look => look.sound !== undefined || look.style !== undefined)
+  expect(looks).toEqual([{ ...LOOK, sound: SOUND }, LOOK, PLAIN_LOOK])
 })

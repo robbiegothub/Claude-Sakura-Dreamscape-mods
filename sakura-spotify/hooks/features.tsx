@@ -29,6 +29,7 @@ import { checkLiked } from './like'
 // [import: panel-view]
 
 // [import: panel-data]
+import { panelDataOnPlayer } from './panel-data'
 
 // [import: panel-art]
 
@@ -73,6 +74,7 @@ export async function featuresOnPlayer($: EngineInterface, look: PlayerLook): Pr
   // [player: panel-view]
 
   // [player: panel-data]
+  await panelDataOnPlayer($, look)
 
   // [player: panel-art]
 

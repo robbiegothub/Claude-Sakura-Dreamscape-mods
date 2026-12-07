@@ -71,7 +71,7 @@ Pause, skip and volume need Spotify Premium; without it the band just shows the 
 
 ## Settings
 
-Both mods have settings you change in each mod's entry in `/plugin`, with no code to edit:
+Both mods have settings you change with no code to edit: in the desktop app with `/sakura` (for example `/sakura still`, `/sakura sound off`, and `/sakura` alone to see them all), and in a terminal also from each mod's entry in `/plugin`. `/sakura preview bare` shows the nearly-bare branch and its 🧹 button for three minutes, to try them out:
 
 - **sakura-hanami:** film grain, light circles, the paper boat, motion (`gentle`, or `still` for a calmer scene), the strip above the prompt, and the ambient sound. See [its README](sakura-hanami/README.md#settings).
 - **sakura-spotify:** the band, the hover controls, joining the sakura strip or keeping its own row, and the sign-in hint. See [its README](sakura-spotify/README.md#settings).

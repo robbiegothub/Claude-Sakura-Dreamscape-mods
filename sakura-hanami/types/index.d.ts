@@ -1,6 +1,9 @@
 /** 0 fresh buds, 1 buds, 2 opening, 3 full bloom, 4 petals falling, 5 nearly bare. */
 export type Stage = 0 | 1 | 2 | 3 | 4 | 5
 
+/** A stage shown in place of the real one until `until` (ms since the epoch). */
+export type Preview = { stage: Stage; until: number }
+
 export type Form = 'haiku' | 'sonnet' | 'opus' | 'fable' | 'other'
 
 export type Limit = { percent: number; resetsAt?: string }
@@ -51,6 +54,8 @@ declare module 'claude-code' {
     'sakura-hanami': {
       readings: Shaped<Readings | null>
       scene: Shaped<SceneKey>
+      /** A bloom stage `/sakura preview` shows for a few minutes, or null. */
+      preview: Shaped<Preview | null>
     }
     'sakura-spotify': {
       song: Shaped<SceneSong | null>

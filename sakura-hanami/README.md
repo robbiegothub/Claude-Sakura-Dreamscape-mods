@@ -6,7 +6,12 @@ Above the prompt, the Engawa strip sums it up in one line (hover it for the exac
 
 ## Settings
 
-Change these from the `/plugin` config menu. A change reloads the mod.
+In the desktop app, change these with `/sakura` (the Code tab has no `/plugin` config menu); in a terminal, `/sakura` or the `/plugin` config menu both work:
+
+- `/sakura` shows every setting, whether the app took the sound, and the branch's stage.
+- `/sakura still` or `/sakura gentle` sets the motion.
+- `/sakura grain on`, `/sakura sound off`: any of `grain`, `bokeh`, `boat`, `strip` or `sound`, then `on` or `off`.
+- `/sakura preview bare` shows the nearly-bare branch, and the 🧹 compact button, for three minutes without touching your context, so you can try it. It also takes `fresh`, `buds`, `opening`, `bloom`, `falling` (or 0–5), and `/sakura preview off` ends it early.
 
 | Setting | Type | Default | What it does |
 | --- | --- | --- | --- |

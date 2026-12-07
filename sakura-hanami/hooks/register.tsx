@@ -1,7 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
-import type { Readings, SceneKey, SceneSong } from '../types'
+import type { Preview, Readings, SceneKey, SceneSong, Stage } from '../types'
+
+import { parseSakura, sakuraHelp } from './command'
 
 import {
   detailsOf,
@@ -30,6 +32,14 @@ const readings = atom({ plugin: 'sakura-hanami', key: 'readings' } as const, nul
 const scene = atom({ plugin: 'sakura-hanami', key: 'scene' } as const, FRESH, {
   shape: 'scene-2',
 })
+const preview = atom({ plugin: 'sakura-hanami', key: 'preview' } as const, null, { shape: 'preview-1' })
+
+/** How long `/sakura preview` shows its stage. */
+const PREVIEW_MS = 3 * 60_000
+
+// What became of the look's sound when the look was last set, for `/sakura`.
+let soundStatus = 'not set yet'
+let previewTimer: { cancel: () => void } | undefined
 // The sakura-spotify mod's song, if that mod runs. It changes on a new song,
 // a pause, a resume or a seek, so the backdrop redraws only then: with the
 // song's tint, its paper boat, and one petal gust as a song begins.
@@ -109,10 +119,14 @@ async function refresh(
   await update($, readings, () => next)
 
   const key = sceneOf(next)
+  // A `/sakura preview` shows its stage on the branch for a few minutes; the
+  // real stage still decides the toasts below.
+  const preview = await activePreview($)
+  const shown: SceneKey = preview === null ? key : { ...key, stage: preview.stage }
 
   // The backdrop redraws only when a step changes, never on every percent.
-  if (!isSameScene(key, await read($, scene))) {
-    await update($, scene, () => key)
+  if (!isSameScene(shown, await read($, scene))) {
+    await update($, scene, () => shown)
   }
 
   if (key.stage === 5 && !hasPetalToast) {
@@ -158,12 +172,16 @@ function boatOf(playing: SceneSong, now: number): Boat | null {
  * one less, sound first, then the message styles.
  */
 async function setLook($: EngineInterface, settings: Settings): Promise<void> {
+  soundStatus = 'off (/sakura sound on)'
+
   if (settings.sound) {
     try {
       await $.theme.set(SOUND_LOOK)
+      soundStatus = 'on: press the speaker in the session’s title bar to hear it'
 
       return
     } catch (error) {
+      soundStatus = `refused by this app: ${String(error)}`
       $.ui.log(`sakura-hanami: ${String(error)}; setting the look without sound`)
     }
   }
@@ -174,6 +192,76 @@ async function setLook($: EngineInterface, settings: Settings): Promise<void> {
     $.ui.log(`sakura-hanami: ${String(error)}; setting the look without message styles`)
     await $.theme.set(PLAIN_LOOK)
   }
+}
+
+/** The `/sakura preview` showing now, or null once it has run its time. */
+async function activePreview($: EngineInterface): Promise<Preview | null> {
+  const shown = await read($, preview)
+
+  return shown !== null && shown.until > (await $.clock.now()) ? shown : null
+}
+
+/**
+ * Changes one of this mod's settings as if the person had in the settings
+ * menu: the row `<plugin>.<field>` that `$.config.list` names. Answers why
+ * not, or null once it is written.
+ */
+async function setOption($: EngineInterface, field: keyof Settings, value: boolean | string): Promise<string | null> {
+  const rows = await $.config.list()
+  const row =
+    rows.find(one => one.key === `${PLUGIN}.${field}`) ??
+    rows.find(one => one.provider.plugin === PLUGIN && one.key.endsWith(`.${field}`))
+
+  if (row === undefined) {
+    return `the ${field} setting isn’t in this app’s settings`
+  }
+
+  if (row.isLocked) {
+    return `the ${field} setting is set by your organization`
+  }
+
+  const done = await $.config.set({ key: row.key, value })
+
+  return done.deny ?? null
+}
+
+/** Shows `stage` on the branch and the strip for a few minutes, then the real one again. */
+async function startPreview($: EngineInterface, settings: Settings, stage: Stage): Promise<void> {
+  const until = (await $.clock.now()) + PREVIEW_MS
+
+  previewTimer?.cancel()
+  await update($, preview, () => ({ stage, until }))
+  await refresh($, settings).catch(error => logError($, error))
+  previewTimer = $.clock.after(PREVIEW_MS, () => {
+    void endPreview($, settings)
+  })
+}
+
+async function endPreview($: EngineInterface, settings: Settings): Promise<void> {
+  previewTimer?.cancel()
+  previewTimer = undefined
+  await update($, preview, () => null)
+  await refresh($, settings).catch(error => logError($, error))
+}
+
+/** What `/sakura` alone answers: the settings, the sound, and any preview. */
+async function statusOf($: EngineInterface, settings: Settings): Promise<string> {
+  const onOff = (on: boolean): string => (on ? 'on' : 'off')
+  const shown = await activePreview($)
+  const last = await read($, readings)
+  const branch = last === null ? 'no reading yet' : STAGE_NAMES[stageOf(last.fill)]
+  const left = shown === null ? 0 : Math.max(1, Math.ceil((shown.until - (await $.clock.now())) / 60_000))
+
+  return [
+    '🌸 sakura-hanami',
+    '',
+    `motion    ${settings.motion}${settings.motion === 'gentle' ? ' (/sakura still for a calmer scene)' : ' (/sakura gentle to let it drift again)'}`,
+    `scene     grain ${onOff(settings.grain)} · bokeh ${onOff(settings.bokeh)} · boat ${onOff(settings.boat)} · strip ${onOff(settings.strip)}`,
+    `sound     ${soundStatus}`,
+    `branch    ${branch}${shown === null ? '' : ` (previewing ${STAGE_NAMES[shown.stage]} for ${left} more min; /sakura preview off ends it)`}`,
+    '',
+    sakuraHelp().split('\n').slice(1).join('\n'),
+  ].join('\n')
 }
 
 function logError($: EngineInterface, error: unknown): void {
@@ -196,7 +284,9 @@ async function compactNow($: EngineInterface): Promise<void> {
 
 export const register: Register = (on, options) => {
   // From the `/plugin` config menu; a change there loads the module again.
-  const settings = settingsOf(options)
+  // `/sakura` changes them too, here at once as well as in the settings, in
+  // case this app doesn't load the module again for the change.
+  let settings = settingsOf(options)
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -211,6 +301,12 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: 'omikuji',
       description: 'Draw a fortune slip with the exact context, model and usage figures',
+    })
+    await $.command.register({
+      name: 'sakura',
+      description: 'Show or change the dreamscape’s settings (still, gentle, sound, grain…), or preview a bloom stage',
+      argumentHint: '[still | gentle | grain|bokeh|boat|strip|sound on|off | preview bare|off]',
+      immediate: true,
     })
     await refresh($, settings).catch(error => logError($, error))
 
@@ -279,7 +375,8 @@ export const register: Register = (on, options) => {
     const { Box, Button, Text } = $.ui.resolve(e)
     const now = await $.clock.now()
     // Nearly bare, close to auto-compaction: one press compacts now.
-    const isNearlyBare = stageOf(last.fill) === 5
+    const shown = await activePreview($)
+    const isNearlyBare = (shown?.stage ?? stageOf(last.fill)) === 5
     // What the hooks beneath add to this row: the sakura-spotify song, when
     // that mod joins it. Its own keyed Box keeps its hover apart from the sill's.
     const joined = await next(e)
@@ -290,6 +387,7 @@ export const register: Register = (on, options) => {
       <Box key="engawa" flexDirection="row" alignItems="flex-end">
         <Box key="sill" flexDirection="row">
           <Text wrap="truncate-end">{stripOf(last)}</Text>
+          {shown === null ? null : <Text dimColor>{` · preview: ${STAGE_NAMES[shown.stage]}`}</Text>}
           <Box display="none" hover={{ display: 'flex' }}>
             <Text dimColor wrap="truncate-end">
               {'   '}
@@ -305,6 +403,53 @@ export const register: Register = (on, options) => {
         {joined}
       </Box>
     )
+  })
+
+  on('command.run', { command: 'sakura' }, async ($, e) => {
+    const asked = parseSakura(e.args)
+    const say = (text: string) => ({ text, isTextDisplayOnly: true as const })
+
+    switch (asked.kind) {
+      case 'status':
+        return say(await statusOf($, settings))
+      case 'help':
+        return say(sakuraHelp(asked.problem))
+      case 'preview':
+        await startPreview($, settings, asked.stage)
+
+        return say(
+          `🌸 Previewing ${STAGE_NAMES[asked.stage]} for 3 minutes${asked.stage === 5 && settings.strip ? ': the 🧹 compact button is on the strip' : ''}. /sakura preview off ends it.`,
+        )
+      case 'preview-off':
+        await endPreview($, settings)
+
+        return say('🌸 Preview ended: the branch shows your real context again.')
+      case 'set': {
+        const why = await setOption($, asked.field, asked.value)
+
+        if (why !== null) {
+          return say(`🌸 Couldn’t change ${asked.field}: ${why}.`)
+        }
+
+        // Applied here too, at once, should the app not load the module again.
+        settings = { ...settings, [asked.field]: asked.value }
+
+        if (asked.field === 'sound') {
+          await setLook($, settings)
+        }
+
+        $.ui.invalidate('ui.render')
+        const shown = typeof asked.value === 'boolean' ? (asked.value ? 'on' : 'off') : asked.value
+        const tip =
+          asked.field === 'sound' && asked.value === true
+            ? soundStatus.startsWith('on')
+              ? ' Press the speaker in the session’s title bar to hear it.'
+              : ` The app didn’t take it: ${soundStatus}.`
+            : ''
+
+        return say(`🌸 ${asked.field} is ${shown}.${tip}`)
+      }
+    }
   })
 
   on('command.run', { command: 'omikuji' }, async $ => {

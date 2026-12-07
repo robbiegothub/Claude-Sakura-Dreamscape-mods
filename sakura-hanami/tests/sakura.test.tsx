@@ -1,7 +1,8 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type { On, ThemeSetArgs } from 'claude-code'
 
+import { parseSakura } from '../hooks/command'
 import { sceneOf, stageOf, stripOf } from '../hooks/metrics'
 import { boatLabel, MOOD_COUNT, sceneSvg } from '../hooks/scene'
 import type { Boat, SceneOptions } from '../hooks/scene'
@@ -452,3 +453,80 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await bare.unmount()
   })
 }
+
+// ------------------------------------------------------------------ /sakura
+
+/** Runs `/sakura <args>` as typed at the prompt. */
+function sakura($: Engine, args = '') {
+  return $.command.run({ command: 'sakura', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
+}
+
+test('/sakura reads its words', () => {
+  expect(parseSakura('')).toEqual({ kind: 'status' })
+  expect(parseSakura('still')).toEqual({ kind: 'set', field: 'motion', value: 'still' })
+  expect(parseSakura('Gentle')).toEqual({ kind: 'set', field: 'motion', value: 'gentle' })
+  expect(parseSakura('sound off')).toEqual({ kind: 'set', field: 'sound', value: false })
+  expect(parseSakura('grain on')).toEqual({ kind: 'set', field: 'grain', value: true })
+  expect(parseSakura('preview bare')).toEqual({ kind: 'preview', stage: 5 })
+  expect(parseSakura('preview 3')).toEqual({ kind: 'preview', stage: 3 })
+  expect(parseSakura('preview off')).toEqual({ kind: 'preview-off' })
+  expect(parseSakura('sound loud').kind).toBe('help')
+  expect(parseSakura('dance').kind).toBe('help')
+})
+
+test('/sakura still changes the motion setting through the app’s settings', async ($, on) => {
+  const sets: { key: string; value: unknown }[] = []
+
+  on('config.list', () => ({
+    value: [
+      { key: 'sakura-hanami.motion', label: 'Motion', kind: 'choice', value: 'gentle', options: ['gentle', 'still'], provider: { plugin: 'sakura-hanami', tier: 'user' }, isLocked: false },
+      { key: 'sakura-hanami.sound', label: 'Sound', kind: 'boolean', value: true, provider: { plugin: 'sakura-hanami', tier: 'user' }, isLocked: false },
+    ],
+  }))
+  on('config.set', (_, e) => {
+    sets.push({ key: e.key, value: e.value })
+
+    return { value: e.value }
+  })
+
+  expect((await sakura($, 'still')).text).toBe('🌸 motion is still.')
+  expect(sets).toEqual([{ key: 'sakura-hanami.motion', value: 'still' }])
+
+  // A setting the app has no row for is refused, and nothing is written.
+  expect((await sakura($, 'grain off')).text).toBe('🌸 Couldn’t change grain: the grain setting isn’t in this app’s settings.')
+  expect(sets.length).toBe(1)
+})
+
+test('/sakura preview bare puts the 🧹 button on the strip for three minutes', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+
+  // Full bloom for real: no button until the preview.
+  on('state.get', (_, e, next) =>
+    e.plugin === 'sakura-hanami' && e.key === 'readings'
+      ? { value: { value: { shape: 'readings-1', value: READINGS }, version: 1 } }
+      : next(e),
+  )
+
+  const button = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const found = await ui.find({ type: 'Button', key: 'compact' })
+    const note = await ui.find({ type: 'Text', text: /preview/ })
+    await ui.unmount()
+
+    return { found: found !== undefined, note: note?.text }
+  }
+
+  expect(await button()).toEqual({ found: false, note: undefined })
+  expect((await sakura($, 'preview bare')).text).toContain('the 🧹 compact button is on the strip')
+  expect(await button()).toEqual({ found: true, note: ' · preview: nearly bare' })
+
+  // It ends by itself after three minutes.
+  await clock.advance(3 * 60_000 + 1_000)
+  expect(await button()).toEqual({ found: false, note: undefined })
+
+  // And /sakura preview off ends one early.
+  await sakura($, 'preview bare')
+  expect((await button()).found).toBe(true)
+  await sakura($, 'preview off')
+  expect((await button()).found).toBe(false)
+})

@@ -20,6 +20,7 @@ import { checkLiked } from './like'
 import { SETTINGS_VERBS, spSettings } from './settings-words'
 
 // [import: queue]
+import { readQueueOnce, upNextPiece } from './queue'
 
 // [import: seek]
 
@@ -65,6 +66,8 @@ export async function featuresOnPlayer($: EngineInterface, look: PlayerLook): Pr
   // [player: settings]
 
   // [player: queue]
+  // What plays next, read once per song.
+  await readQueueOnce($, look)
 
   // [player: seek]
 
@@ -203,6 +206,7 @@ export async function featuresBand($: EngineInterface, slot: BandSlot, ctx: Band
 
   if (slot === 'hover-line') {
     // [hover-line: queue]
+    drawn.push(await upNextPiece($, ctx))
 
     // [hover-line: seek]
 

@@ -26,6 +26,7 @@ import type { InputOf, On } from './core'
 // [import: snippets]
 
 // [import: notes]
+import { notesDesk, notesSessionStart, registerNotes } from './notes'
 
 // [import: more]
 
@@ -41,6 +42,7 @@ export function featuresRegister(on: On): void {
   // [register: snippets]
 
   // [register: notes]
+  registerNotes(on)
 
   // [register: more]
 }
@@ -57,6 +59,7 @@ export async function featuresSessionStart($: EngineInterface): Promise<void> {
   // [session-start: snippets]
 
   // [session-start: notes]
+  await notesSessionStart($)
 
   // [session-start: more]
 }
@@ -134,6 +137,9 @@ export async function featuresDesk($: EngineInterface, verb: string, words: stri
     // [desk: snippets]
 
     // [desk: notes]
+    case 'notes':
+    case 'note':
+      return notesDesk($, verb, words)
 
     // [desk: more]
 
@@ -151,6 +157,8 @@ export function isFeatureDeskVerb(verb: string): boolean {
     // [desk-verbs: snippets]
 
     // [desk-verbs: notes]
+    'notes',
+    'note',
 
     // [desk-verbs: more]
   ]
@@ -168,6 +176,8 @@ export function featuresDeskUsages(): string[] {
     // [desk-usage: snippets]
 
     // [desk-usage: notes]
+    'notes',
+    'note <text>',
 
     // [desk-usage: more]
   ]

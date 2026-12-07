@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { DEFAULTS, glanceText, PART_GAP, settingsOf } from '../hooks/core'
+import { featuresDeskUsages } from '../hooks/features'
 import { deskHelp } from '../hooks/register'
 import { parseSettingWords, settingsList } from '../hooks/settings-words'
 
@@ -26,8 +27,8 @@ test('settings: on by default; /desk words read on and off', () => {
 test('/desk alone or help offers its words; an unknown word says so', async ($, on) => {
   await startSession($, on)
 
-  expect((await runCommand($, 'desk')).text).toBe(deskHelp())
-  expect((await runCommand($, 'desk', 'help')).text).toBe(deskHelp())
+  expect((await runCommand($, 'desk')).text).toBe(deskHelp(undefined, featuresDeskUsages()))
+  expect((await runCommand($, 'desk', 'help')).text).toBe(deskHelp(undefined, featuresDeskUsages()))
   expect((await runCommand($, 'desk', 'nonsense')).text?.startsWith('🌸 “nonsense” isn’t a /desk word.')).toBe(true)
   expect((await runCommand($, 'desk', 'settings')).text?.startsWith('🌸 desk settings')).toBe(true)
 })

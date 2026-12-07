@@ -24,6 +24,8 @@ declare module 'claude-code' {
       // [state: snippets]
 
       // [state: notes]
+      /** This project's notes, read from the store for the desk pane to draw. */
+      notes: Shaped<{ id: string; text: string; at: number }[]>
 
       // [state: more]
     }

@@ -2,6 +2,8 @@
   "name": "sakura-hanami",
   "version": "0.7.1",
   "description": "A pastel sakura dreamscape: the branch blooms with context, the sun and festival lanterns track usage limits, a paper slip names the model, all through soft haze and slow light",
+  "author": { "name": "robbiegothub", "url": "https://github.com/robbiegothub" },
+  "icon": "./.claude-plugin/icon.png",
   "types": "./types/index.d.ts",
   "userConfig": {
     "grain": {

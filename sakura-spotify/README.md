@@ -2,6 +2,24 @@
 
 Shows what's playing on Spotify in a quiet band above the prompt (`♪ drifting by: track — artist`). Hover it for what plays next, a progress line you can click to seek, ⏮ ⏸ ⏭, a ♡ like button, five volume bars and the device it plays on. `/sp panel` opens a side panel with the album art, up next and recently played. With the `sakura-hanami` mod on, the song joins that mod's strip as one band, a paper boat carrying the title crosses the scene's water over the length of the song (and glides to its new place when you seek), and each new song tints the light and sends one slow gust of petals. Turn it off in `/plugin` without touching the theme.
 
+## Install
+
+It's optional: it pairs with `sakura-hanami`, the dreamscape theme, and also works on its own. At the prompt of a Claude Code terminal session:
+
+```
+/plugin install sakura-spotify --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+```
+
+Answer `y` to add the marketplace, then press Enter for the user scope.
+
+From a shell instead:
+
+```
+claude plugin install sakura-spotify --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+```
+
+In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `robbiegothub/Claude-Sakura-Dreamscape-mods`, then **Add plugin**.
+
 ## Setup (once)
 
 1. At developer.spotify.com/dashboard, create an app. Tick **Web API** only, and add the redirect URI `http://127.0.0.1:8763/callback` exactly.

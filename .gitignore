@@ -3,6 +3,7 @@
 # the top, in .claude-plugin/marketplace.json.
 sakura-hanami/.claude-plugin/marketplace.json
 sakura-spotify/.claude-plugin/marketplace.json
+sakura-desk/.claude-plugin/marketplace.json
 
 # Written by Claude Code each time it loads a mod.
 .claude-plugin/types/

@@ -1,0 +1,193 @@
+import type { EngineInterface, RenderInput, RenderNode } from 'claude-code'
+
+import type { InputOf, On } from './core'
+
+// The hub where each feature plugs in. The engine follows `$` only into
+// functions it can see in the source, and refuses a second hook on the same
+// event from one module, so register.tsx owns the event hooks and calls each
+// feature here by name. A feature adds one line by its own marker at each point
+// it uses, and nothing else in this file changes.
+//
+// The points:
+// - featuresRegister: hooks only it has (its own command's `command.run`, a Pane)
+// - featuresSessionStart: once per session start or reload (register commands here)
+// - featuresPromptSubmit: each prompt the person sends
+// - featuresTurnStart / featuresTurnComplete: each turn's start and end (subagents' too: check)
+// - featuresToolStart / featuresToolEnd: around each tool call, with how long it took
+// - featuresDesk / isFeatureDeskVerb / featuresDeskUsages: its `/desk` words
+// - featuresHover: lines that open above the glance on hover (details, buttons)
+
+// [import: git]
+
+// [import: activity]
+
+// [import: focus]
+
+// [import: snippets]
+
+// [import: notes]
+
+// [import: more]
+
+export function featuresRegister(on: On): void {
+  void on
+
+  // [register: git]
+
+  // [register: activity]
+
+  // [register: focus]
+
+  // [register: snippets]
+
+  // [register: notes]
+
+  // [register: more]
+}
+
+export async function featuresSessionStart($: EngineInterface): Promise<void> {
+  void $
+
+  // [session-start: git]
+
+  // [session-start: activity]
+
+  // [session-start: focus]
+
+  // [session-start: snippets]
+
+  // [session-start: notes]
+
+  // [session-start: more]
+}
+
+export async function featuresPromptSubmit($: EngineInterface, e: InputOf<'prompt.submit'>): Promise<void> {
+  void $
+  void e
+
+  // [prompt-submit: git]
+
+  // [prompt-submit: activity]
+
+  // [prompt-submit: focus]
+
+  // [prompt-submit: snippets]
+
+  // [prompt-submit: notes]
+
+  // [prompt-submit: more]
+}
+
+export async function featuresTurnStart($: EngineInterface, e: InputOf<'turn.start'>): Promise<void> {
+  void $
+  void e
+
+  // [turn-start: git]
+
+  // [turn-start: activity]
+
+  // [turn-start: more]
+}
+
+export async function featuresTurnComplete($: EngineInterface, e: InputOf<'turn.complete'>): Promise<void> {
+  void $
+  void e
+
+  // [turn-complete: git]
+
+  // [turn-complete: activity]
+
+  // [turn-complete: more]
+}
+
+export async function featuresToolStart($: EngineInterface, e: InputOf<'tool.call'>): Promise<void> {
+  void $
+  void e
+
+  // [tool-start: activity]
+
+  // [tool-start: more]
+}
+
+export async function featuresToolEnd($: EngineInterface, e: InputOf<'tool.call'>, ms: number): Promise<void> {
+  void $
+  void e
+  void ms
+
+  // [tool-end: git]
+
+  // [tool-end: activity]
+
+  // [tool-end: more]
+}
+
+/** A feature's `/desk` word (`verb` lowercased); undefined when none claims it. */
+export async function featuresDesk($: EngineInterface, verb: string, words: string[]): Promise<string | undefined> {
+  void $
+  void words
+
+  switch (verb) {
+    // [desk: git]
+
+    // [desk: focus]
+
+    // [desk: snippets]
+
+    // [desk: notes]
+
+    // [desk: more]
+
+    default:
+      return undefined
+  }
+}
+
+export function isFeatureDeskVerb(verb: string): boolean {
+  const words: string[] = [
+    // [desk-verbs: git]
+
+    // [desk-verbs: focus]
+
+    // [desk-verbs: snippets]
+
+    // [desk-verbs: notes]
+
+    // [desk-verbs: more]
+  ]
+
+  return words.includes(verb)
+}
+
+/** How `/desk` help lists the features' words. */
+export function featuresDeskUsages(): string[] {
+  return [
+    // [desk-usage: git]
+
+    // [desk-usage: focus]
+
+    // [desk-usage: snippets]
+
+    // [desk-usage: notes]
+
+    // [desk-usage: more]
+  ]
+}
+
+/** The lines that open above the glance on hover, in order; empty for none. */
+export async function featuresHover($: EngineInterface, e: RenderInput<'AbovePrompt'>, lead: string): Promise<RenderNode[]> {
+  const drawn: (RenderNode | null)[] = []
+
+  void $
+  void e
+  void lead
+
+  // [hover: activity]
+
+  // [hover: focus]
+
+  // [hover: git]
+
+  // [hover: more]
+
+  return drawn.filter((node): node is RenderNode => node !== null)
+}

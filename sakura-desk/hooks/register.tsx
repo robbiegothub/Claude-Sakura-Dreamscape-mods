@@ -1,0 +1,173 @@
+import { atom, read } from 'claude-code'
+import type { EngineInterface, Register, RenderInput } from 'claude-code'
+
+import { applySettings, glanceText, settingsNow, settingsOf } from './core'
+import {
+  featuresDesk,
+  featuresDeskUsages,
+  featuresHover,
+  featuresPromptSubmit,
+  featuresRegister,
+  featuresSessionStart,
+  featuresToolEnd,
+  featuresToolStart,
+  featuresTurnComplete,
+  featuresTurnStart,
+  isFeatureDeskVerb,
+} from './features'
+import { deskSettings, SETTINGS_VERBS } from './settings-words'
+
+// sakura-desk: a quiet glance at the work in the sakura strip (or a row of its
+// own), from pieces its features write. This file owns the event hooks and the
+// drawing; the features plug in through features.tsx.
+
+const glance = atom({ plugin: 'sakura-desk', key: 'glance' } as const, null, { shape: 'glance-1' })
+// The sakura-hanami strip, when that mod runs: the glance joins its row.
+const sakuraReadings = atom({ plugin: 'sakura-hanami', key: 'readings' } as const, null, {
+  shape: 'readings-1',
+})
+
+/** Whether the glance has drawn in the sakura-hanami strip yet, this load. */
+let hasJoined = false
+
+/** `/desk` alone or with a word nobody claims: what it offers. */
+export function deskHelp(problem?: string, more: readonly string[] = []): string {
+  const words = ['settings', ...more].join(' · ')
+
+  return `🌸 ${problem === undefined ? '' : `${problem}. `}Try /desk ${words}, or /desk <part> on|off`
+}
+
+async function desk($: EngineInterface, args: string): Promise<string> {
+  const [first = '', ...words] = args.trim().split(/\s+/).filter(Boolean)
+  const verb = first.toLowerCase()
+
+  if (SETTINGS_VERBS.includes(verb)) {
+    return deskSettings($, verb, words)
+  }
+
+  if (isFeatureDeskVerb(verb)) {
+    return (await featuresDesk($, verb, words)) ?? deskHelp(`“${verb}” isn’t a /desk word`, featuresDeskUsages())
+  }
+
+  return deskHelp(verb === '' || verb === 'help' ? undefined : `“${verb}” isn’t a /desk word`, featuresDeskUsages())
+}
+
+/**
+ * The glance: its pieces in one dim line, with any feature's hover lines
+ * opening above it. Null when there's nothing to show.
+ */
+async function part($: EngineInterface, e: RenderInput<'AbovePrompt'>, isJoined: boolean) {
+  const now = await read($, glance)
+  const text = glanceText(now?.parts)
+
+  if (text === '') {
+    return null
+  }
+
+  const { Box, Text } = $.ui.resolve(e)
+  const lead = isJoined ? '   ' : ''
+  const hover = await featuresHover($, e, lead)
+
+  return (
+    <Box key="desk" flexDirection="column" alignItems="flex-end">
+      {hover.length === 0 ? null : (
+        <Box display="none" hover={{ display: 'flex' }} flexDirection="column" alignItems="flex-end" paddingTop="md">
+          {hover}
+        </Box>
+      )}
+      <Text dimColor wrap="truncate-end">{`${lead}${text}`}</Text>
+    </Box>
+  )
+}
+
+export const register: Register = (on, options) => {
+  applySettings(settingsOf(options))
+  // Each feature's own hooks, from features.tsx.
+  featuresRegister(on)
+
+  on('session.start', async ($, e, next) => {
+    const started = await next(e)
+
+    await $.command.register({
+      name: 'desk',
+      description: 'The sakura desk: its settings, and its notes and words (/desk help)',
+      argumentHint: 'settings | <part> on|off | help',
+      immediate: true,
+    })
+    await featuresSessionStart($)
+
+    return started
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    await featuresPromptSubmit($, e)
+
+    return next(e)
+  })
+
+  on('turn.start', async ($, e, next) => {
+    const started = await next(e)
+    await featuresTurnStart($, e)
+
+    return started
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const done = await next(e)
+    await featuresTurnComplete($, e)
+
+    return done
+  })
+
+  on('tool.call', async ($, e, next) => {
+    await featuresToolStart($, e)
+    const began = await $.clock.now()
+    const ran = await next(e)
+    await featuresToolEnd($, e, (await $.clock.now()) - began)
+
+    return ran
+  })
+
+  // Its own row, until the glance has joined the sakura-hanami strip.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const settings = settingsNow()
+
+    if (e.props.hasSurvey || (hasJoined && settings.joinStrip && (await read($, sakuraReadings)) !== null)) {
+      return next(e)
+    }
+
+    return (await part($, e, false)) ?? next(e)
+  })
+
+  // Joined to the sakura-hanami strip: whatever that row is, then the glance.
+  on('ui.render', { component: 'AbovePrompt', plugin: 'sakura-hanami' }, async ($, e, next) => {
+    const beneath = await next(e)
+
+    if (!settingsNow().joinStrip || e.props.hasSurvey || (await read($, sakuraReadings)) === null) {
+      return beneath
+    }
+
+    const joined = await part($, e, true)
+
+    if (joined === null) {
+      return beneath
+    }
+
+    // The first join: draw the own row again, so it steps aside now.
+    if (!hasJoined) {
+      hasJoined = true
+      $.ui.invalidate('ui.render')
+    }
+
+    const { Box } = $.ui.resolve(e)
+
+    return (
+      <Box key="desk-join" flexDirection="row" flexGrow={1} alignItems="flex-end">
+        {beneath}
+        {joined}
+      </Box>
+    )
+  })
+
+  on('command.run', { command: 'desk' }, async ($, e) => ({ text: await desk($, e.args), isTextDisplayOnly: true }))
+}

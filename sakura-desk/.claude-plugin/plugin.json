@@ -1,0 +1,45 @@
+{
+  "name": "sakura-desk",
+  "version": "0.1.0",
+  "description": "A quiet glance at your work in the sakura strip: the git branch and its changes, the pull request's checks, what Claude is doing, a focus timer; with prompt snippets, notes and bookmarks a command away",
+  "author": { "name": "robbiegothub", "url": "https://github.com/robbiegothub" },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "git": {
+      "type": "boolean",
+      "title": "Git glance",
+      "description": "Show the branch, how many files are changed and how many commits are unpushed",
+      "default": true
+    },
+    "ci": {
+      "type": "boolean",
+      "title": "Pull request checks",
+      "description": "Show the checks of the current branch's pull request, read with the GitHub CLI (gh)",
+      "default": true
+    },
+    "activity": {
+      "type": "boolean",
+      "title": "What Claude is doing",
+      "description": "While a reply runs, show the tool at work and how long the reply has taken",
+      "default": true
+    },
+    "chime": {
+      "type": "boolean",
+      "title": "Done chime",
+      "description": "Play a soft chime when a reply that took over a minute finishes",
+      "default": true
+    },
+    "focus": {
+      "type": "boolean",
+      "title": "Focus timer",
+      "description": "Show a running /focus timer in the strip",
+      "default": true
+    },
+    "joinStrip": {
+      "type": "boolean",
+      "title": "Join the sakura strip",
+      "description": "With the sakura-hanami mod on, show the glance in its strip. Off, the glance keeps a row of its own",
+      "default": true
+    }
+  }
+}

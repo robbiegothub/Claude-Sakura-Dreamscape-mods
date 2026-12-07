@@ -26,40 +26,7 @@ import {
 } from '../hooks/spotify'
 import { isTokenSafe, keychainAddLine, schemeFor } from '../hooks/vault'
 
-const BAND = {
-  plugin: 'sakura-spotify',
-  component: 'AbovePrompt',
-  requestId: 'band',
-  props: {
-    hasSurvey: false,
-    isCollapsed: false,
-    isWorking: false,
-    maxRows: 6,
-    bodyColumns: 120,
-    scroll: { offset: 0, bodyRows: 6 },
-    view: {},
-  },
-} as const
-
-const TRACK = {
-  is_playing: true,
-  progress_ms: 60_000,
-  currently_playing_type: 'track',
-  device: { volume_percent: 60, supports_volume: true },
-  item: {
-    id: '4uLU6hMCjMI75M1A2tKUQC',
-    name: 'Hanami Dream',
-    duration_ms: 200_000,
-    artists: [{ name: 'Aoi' }, { name: 'Sora' }],
-  },
-}
-
-/** How many times the player was looked at, among the requests made. */
-const looks = (asked: readonly string[]) => asked.filter(url => url.includes('/me/player?')).length
-
-const json = (status: number, body: unknown) => ({
-  value: { status, ok: status >= 200 && status < 300, headers: {}, text: body === null ? '' : JSON.stringify(body) },
-})
+import { BAND, CALLBACK, CLIENT_ID, json, looks, memoryStore, playingSession, quickSession, runCommand, SONG, TRACK } from './kit'
 
 test('PKCE: the challenge is RFC 7636’s own example', async () => {
   expect(await challengeOf('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')).toBe(
@@ -116,18 +83,6 @@ test('polling is gentle and backs off', () => {
   expect(nextDelay({ kind: 'offline', streak: 12 })).toBe(300_000)
   expect(nextDelay({ kind: 'limited', retryAfterSeconds: 90 })).toBe(90_000)
 })
-
-const SONG: Song = {
-  id: 'x',
-  title: 'Hanami Dream',
-  artist: 'Aoi',
-  kind: 'track',
-  mood: 1,
-  durationMs: 200_000,
-  progressMs: 60_000,
-  at: 1_000_000,
-  isPlaying: true,
-}
 
 test('the band words', () => {
   expect(lineOf(SONG, 'playing')).toBe('♪ drifting by: Hanami Dream — Aoi')
@@ -396,26 +351,6 @@ test('a sign-in from before the like button asks for /spotify-login again, sendi
 
 // ------------------------------------------------- the sign-in at rest
 
-/** The mod's store, in memory, readable by the test. */
-function memoryStore(on: Parameters<TestBody>[1], entries: Record<string, unknown>): Map<string, unknown> {
-  const kept = new Map(Object.entries(entries))
-
-  on('store.get', (_, e) => ({ value: kept.get(e.key) }))
-  on('store.set', (_, e) => {
-    kept.set(e.key, e.value)
-
-    return { value: undefined }
-  })
-  on('store.delete', (_, e) => {
-    kept.delete(e.key)
-
-    return { value: undefined }
-  })
-  on('store.keys', () => ({ value: [...kept.keys()] }))
-
-  return kept
-}
-
 type Ran = { argv: readonly string[]; stdin: string | undefined }
 
 /**
@@ -470,14 +405,6 @@ function fakeMachine(on: Parameters<TestBody>[1], sysname: 'Darwin' | 'Linux', h
 
   return { ran, item }
 }
-
-const CLIENT_ID = '0123456789abcdef0123456789abcdef'
-
-/** Runs `/<command> <args>` as typed at the prompt. */
-function runCommand($: Parameters<TestBody>[0], command: string, args = '') {
-  return $.command.run({ command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
-}
-const CALLBACK = 'http://127.0.0.1:8763/callback?code=fake-code&state=fake-state'
 
 /** Signs in through /spotify-login's second step, Spotify answering with `refresh`. */
 async function signIn($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], refresh: string) {
@@ -631,53 +558,6 @@ test('/sp reads its words', () => {
   expect(quickHelp()).toBe('♪ Try /sp next · pause · play · like · vol 0–100')
 })
 
-/** A signed-in session with a song loaded; Spotify answers each control with `answer`. */
-async function quickSession(
-  $: Parameters<TestBody>[0],
-  on: Parameters<TestBody>[1],
-  answer: (method: string, url: string) => ReturnType<typeof json> | undefined = () => undefined,
-  player: unknown = TRACK,
-) {
-  const clock = mock.clock(on, { now: Date.parse('2026-12-07T12:00:00Z') })
-  mock.store(on, { clientId: CLIENT_ID, refresh: { scheme: 'dpapi', blob: 'abcdef' } })
-  const asked: string[] = []
-  const toasts: string[] = []
-  const scope = 'user-modify-playback-state user-library-modify'
-
-  on('command.register', () => ({ value: { command: 'sp' } }))
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('ui.toast', (_, e) => {
-    toasts.push(String((e as { text?: unknown }).text))
-
-    return { value: undefined }
-  })
-  on('process.run', () => ({ value: { exitCode: 0, stdout: 'fake-refresh', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
-  on('http.fetch', (_, e) => {
-    const method = e.init?.method ?? 'GET'
-
-    if (e.url.endsWith('/api/token')) {
-      return json(200, { access_token: 'fake-access', expires_in: 3600, scope })
-    }
-
-    if (e.url.includes('/me/library/contains')) {
-      return json(200, [false])
-    }
-
-    if (method === 'GET') {
-      return player === null ? json(204, null) : json(200, player)
-    }
-
-    asked.push(`${method} ${e.url}`)
-
-    return answer(method, e.url) ?? json(204, null)
-  })
-
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await clock.advance(2_000)
-
-  return { asked, toasts, sp: async (args: string) => (await runCommand($, 'sp', args)).text }
-}
-
 test('/sp next, pause, vol and like each reach their endpoint, in one short line', async ($, on) => {
   const { asked, toasts, sp } = await quickSession($, on)
   const result = await runCommand($, 'sp', 'next')
@@ -757,31 +637,6 @@ test('settings: the defaults are today’s behavior, and odd values fall back to
   expect(settingsOf(undefined)).toEqual(DEFAULT_SETTINGS)
   expect(settingsOf({ band: false, controls: 'no' })).toEqual({ ...DEFAULT_SETTINGS, band: false })
 })
-
-/** A signed-in session with a song playing, and the requests it made. */
-async function playingSession($: Parameters<TestBody>[0], on: Parameters<TestBody>[1]) {
-  const clock = mock.clock(on, { now: Date.parse('2026-12-07T12:00:00Z') })
-  mock.store(on, { clientId: CLIENT_ID, refresh: { scheme: 'dpapi', blob: 'abcdef' } })
-  const asked: string[] = []
-
-  on('command.register', () => ({ value: { command: 'spotify' } }))
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: 'fake-refresh', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
-  on('http.fetch', (_, e) => {
-    asked.push(e.url)
-
-    if (e.url.endsWith('/api/token')) {
-      return json(200, { access_token: 'fake-access', expires_in: 3600 })
-    }
-
-    return e.url.includes('/me/library/contains') ? json(200, [false]) : json(200, TRACK)
-  })
-
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await clock.advance(2_000)
-
-  return { asked }
-}
 
 test('settings: the defaults draw the band with its controls', { options: DEFAULT_SETTINGS }, async ($, on) => {
   await playingSession($, on)

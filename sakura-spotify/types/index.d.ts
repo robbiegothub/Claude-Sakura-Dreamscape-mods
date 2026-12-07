@@ -41,6 +41,29 @@ export type Playback = {
   liked?: boolean
 }
 
+/** A song as a list shows it: in the queue, recently played, a soundtrack. */
+export type Track = {
+  /** `spotify:track:…` or `spotify:episode:…`: what play and the library take. */
+  uri: string
+  title: string
+  /** The artists, or the show for an episode. */
+  artist: string
+  kind: 'track' | 'episode'
+  durationMs: number
+  /** The smallest album or show picture's address (i.scdn.co), when Spotify gives one. */
+  art?: string
+}
+
+/** What plays after the song, from Spotify's queue. */
+export type UpNext = {
+  /** The song's id this queue was read for: a new song reads it again. */
+  forSong: string
+  /** The next few, soonest first. */
+  items: Track[]
+  /** When it was read, ms since the epoch. */
+  at: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'sakura-spotify': {
@@ -50,6 +73,18 @@ declare module 'claude-code' {
        */
       song: Shaped<Song | null>
       playback: Shaped<Playback>
+      /** Up next, read once per song; null until read or with no queue. */
+      queue: Shaped<UpNext | null>
+
+      // Features add their state below, each on its own line by its marker.
+
+      // [state: devices]
+
+      // [state: soundtrack]
+
+      // [state: panel]
+
+      // [state: more]
     }
     /** Read only: whether the sakura-hanami strip is up, to join its row. */
     'sakura-hanami': {

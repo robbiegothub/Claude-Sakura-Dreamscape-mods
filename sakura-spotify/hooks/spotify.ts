@@ -364,15 +364,18 @@ export function parseQuick(args: string): QuickCommand {
       return volume >= 0 && volume <= 100 ? { kind: 'volume', volume } : { kind: 'help', problem: 'the volume is a number from 0 to 100' }
     }
     case '':
-      return { kind: 'help' }
+    case 'help':
+      return value === undefined ? { kind: 'help' } : { kind: 'help', problem: `${verb} takes nothing after it` }
     default:
       return { kind: 'help', problem: `“${verb}” isn’t a /sp command` }
   }
 }
 
-/** `/sp`'s short help, after what was wrong, if anything. */
-export function quickHelp(problem?: string): string {
-  return `♪ ${problem === undefined ? '' : `${problem}. `}Try /sp next · pause · play · like · vol 0–100`
+/** `/sp`'s short help, after what was wrong, if anything; `more` are the words features added. */
+export function quickHelp(problem?: string, more: readonly string[] = []): string {
+  const words = ['next', 'pause', 'play', 'like', 'vol 0–100', ...more].join(' · ')
+
+  return `♪ ${problem === undefined ? '' : `${problem}. `}Try /sp ${words}`
 }
 
 /** The mod's settings, from the `/plugin` config menu (plugin.json `userConfig`). */

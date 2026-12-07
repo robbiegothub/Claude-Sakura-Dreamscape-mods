@@ -26,6 +26,7 @@ import { readQueueOnce, spQueue, upNextPiece } from './queue'
 import { prevPiece, seekLine, spPrev, spSeek } from './seek'
 
 // [import: soundtrack]
+import { rememberSong, soundtrackSp } from './soundtrack'
 
 // [import: devices]
 import { devicePiece, deviceWords, noteDevice } from './devices'
@@ -77,6 +78,7 @@ export async function featuresOnPlayer($: EngineInterface, look: PlayerLook): Pr
   // [player: seek]
 
   // [player: soundtrack]
+  await rememberSong($, look)
 
   // [player: devices]
   await noteDevice($, look)
@@ -120,6 +122,8 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
       return spSeek($, words)
 
     // [sp: soundtrack]
+    case 'soundtrack':
+      return soundtrackSp($, words)
 
     // [sp: devices]
     case 'device':
@@ -167,6 +171,7 @@ export function isFeatureVerb(verb: string): boolean {
     'seek',
 
     // [verbs: soundtrack]
+    'soundtrack',
 
     // [verbs: devices]
     'device',
@@ -199,6 +204,7 @@ export function featuresSpUsages(): string[] {
     'seek m:ss',
 
     // [usage: soundtrack]
+    'soundtrack (save [name])',
 
     // [usage: devices]
     'device [name]',

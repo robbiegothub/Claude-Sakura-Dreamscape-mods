@@ -22,6 +22,7 @@ import type { InputOf, On } from './core'
 // [import: activity]
 
 // [import: focus]
+import { focusCommand, focusHover, focusResume } from './focus'
 
 // [import: snippets]
 
@@ -37,6 +38,7 @@ export function featuresRegister(on: On): void {
   // [register: activity]
 
   // [register: focus]
+  on('command.run', { command: 'timer' }, async ($, e) => ({ text: await focusCommand($, e.args), isTextDisplayOnly: true }))
 
   // [register: snippets]
 
@@ -53,6 +55,13 @@ export async function featuresSessionStart($: EngineInterface): Promise<void> {
   // [session-start: activity]
 
   // [session-start: focus]
+  await $.command.register({
+    name: 'timer',
+    description: 'A focus timer in the sakura strip: /timer 25, /timer break 5, /timer stop',
+    argumentHint: '[minutes] | break [minutes] | stop',
+    immediate: true,
+  })
+  await focusResume($)
 
   // [session-start: snippets]
 
@@ -70,6 +79,7 @@ export async function featuresPromptSubmit($: EngineInterface, e: InputOf<'promp
   // [prompt-submit: activity]
 
   // [prompt-submit: focus]
+  await focusResume($)
 
   // [prompt-submit: snippets]
 
@@ -184,6 +194,7 @@ export async function featuresHover($: EngineInterface, e: RenderInput<'AbovePro
   // [hover: activity]
 
   // [hover: focus]
+  drawn.push(await focusHover($, e, lead))
 
   // [hover: git]
 

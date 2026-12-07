@@ -1,6 +1,6 @@
 {
   "name": "sakura-spotify",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "What's playing on Spotify, drifting by in a band above the prompt, with up next, seek, controls and the device on hover, a side panel with album art, and /sp words for the queue, devices and a session soundtrack; tints the sakura-hanami scene's light for each song",
   "author": { "name": "robbiegothub", "url": "https://github.com/robbiegothub" },
   "icon": "./.claude-plugin/icon.png",

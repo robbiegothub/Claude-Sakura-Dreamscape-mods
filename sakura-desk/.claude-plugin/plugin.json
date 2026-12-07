@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "A quiet glance at your work in the sakura strip: the git branch and its changes, the pull request's checks, what Claude is doing, a focus timer; with prompt snippets, notes and bookmarks a command away",
   "author": { "name": "robbiegothub", "url": "https://github.com/robbiegothub" },
+  "icon": "./.claude-plugin/icon.png",
   "types": "./types/index.d.ts",
   "userConfig": {
     "git": {

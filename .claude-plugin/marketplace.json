@@ -1,7 +1,9 @@
 {
   "name": "sakura-dreamscape",
-  "owner": { "name": "Sakura Dreamscape" },
-  "description": "A pastel sakura dreamscape theme for Claude Code, and an optional Spotify now-playing band that drifts through it",
+  "owner": {
+    "name": "Sakura Dreamscape"
+  },
+  "description": "A pastel sakura dreamscape theme for Claude Code, an optional Spotify now-playing band that drifts through it, and an optional quiet glance at your work",
   "plugins": [
     {
       "name": "sakura-hanami",
@@ -12,6 +14,11 @@
       "name": "sakura-spotify",
       "source": "./sakura-spotify",
       "description": "What's playing on Spotify in a band above the prompt, with pause, skip and volume on hover; with sakura-hanami, a paper boat carries the song across the water"
+    },
+    {
+      "name": "sakura-desk",
+      "source": "./sakura-desk",
+      "description": "A quiet glance at your work in the sakura strip: the git branch and its changes, the pull request's checks, a focus timer and what Claude is doing; with prompt snippets, notes and bookmarks"
     }
   ]
 }

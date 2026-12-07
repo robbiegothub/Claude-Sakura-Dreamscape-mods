@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { cellPosition, formatTime, isCellLit, parseSeek, SEEK_AHEAD, SEEK_CELLS, SEEK_PLAYED, seekTarget } from '../hooks/seek'
+import { cellPosition, formatTime, isCellLit, parseSeek, SEEK_AHEAD, SEEK_CELLS, SEEK_CELLS_NATIVE, SEEK_PLAYED, seekCellsFor, seekTarget } from '../hooks/seek'
 
 import { BAND, json, quickSession, TRACK } from './kit'
 
@@ -109,6 +109,9 @@ test('a place lands in the song, or past its end', () => {
 
 test('each cell seeks to the start of its part, and lights once the song is there', () => {
   expect(SEEK_CELLS).toBe(20)
+  expect(seekCellsFor('terminal')).toBe(20)
+  expect(seekCellsFor('desktop')).toBe(10)
+  expect(seekCellsFor('vscode')).toBe(10)
   expect(cellPosition(0, 200_000)).toBe(0)
   expect(cellPosition(10, 200_000)).toBe(100_000)
   expect(cellPosition(19, 200_000)).toBe(190_000)
@@ -131,13 +134,15 @@ test('the progress line shows where the song is, and a cell seeks there, on the 
     const ui = await $.ui.mount({ ...BAND, surface })
     const cells = ((await ui.findAll({ type: 'Button' })) ?? []).filter(one => String(one.props.key ?? '').startsWith('seek-'))
 
-    // A minute in, of 3:20: the first seven of twenty cells lit.
-    expect(cells.length).toBe(SEEK_CELLS)
-    expect(cells.map(one => one.props.label).join('')).toBe(SEEK_PLAYED.repeat(7) + SEEK_AHEAD.repeat(13))
-    expect(cells.filter(one => one.props.dimColor === true).length).toBe(13)
+    // A minute in, of 3:20: the first seven of twenty cells lit in the
+    // terminal; on the desktop, whose buttons draw wide, four of ten.
+    const [lit, count, half] = surface === 'terminal' ? [7, SEEK_CELLS, 'seek-10'] : [4, SEEK_CELLS_NATIVE, 'seek-5']
+    expect(cells.length).toBe(count)
+    expect(cells.map(one => one.props.label).join('')).toBe(SEEK_PLAYED.repeat(lit) + SEEK_AHEAD.repeat(count - lit))
+    expect(cells.filter(one => one.props.dimColor === true).length).toBe(count - lit)
     expect((await ui.find({ type: 'Text', text: /\/ 3:20/ }))?.text).toBe(' 1:00 / 3:20')
 
-    await ui.press({ key: 'seek-10' })
+    await ui.press({ key: half })
     expect(asked.at(-1)).toBe('PUT https://api.spotify.com/v1/me/player/seek?position_ms=100000')
     await ui.press({ key: 'seek-0' })
     expect(asked.at(-1)).toBe('PUT https://api.spotify.com/v1/me/player/seek?position_ms=0')

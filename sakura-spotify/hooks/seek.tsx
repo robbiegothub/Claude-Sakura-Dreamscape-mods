@@ -67,8 +67,21 @@ export async function prevPiece($: EngineInterface, ctx: BandContext) {
 
 // ------------------------------------------------------------------ seek
 
-/** How many cells the progress line has: each one a twentieth of the song. */
+/** How many cells the progress line has in the terminal: each one a twentieth of the song. */
 export const SEEK_CELLS = 20
+
+/**
+ * How many cells it has where a surface draws each Button natively (the
+ * desktop app, and the editor and mobile apps): those draw wider than a cell,
+ * so twenty ran past the band's edge. Ten keeps it about as wide as the
+ * controls row beneath it.
+ */
+export const SEEK_CELLS_NATIVE = 10
+
+/** The cell count for a surface: twenty in the terminal, ten where buttons draw wide. */
+export function seekCellsFor(surface: string): number {
+  return surface === 'terminal' ? SEEK_CELLS : SEEK_CELLS_NATIVE
+}
 
 /**
  * The line's glyphs: box-drawing lines, which the terminal and the desktop's
@@ -203,14 +216,15 @@ export async function seekLine($: EngineInterface, ctx: BandContext) {
 
   const { Box, Button, Text } = $.ui.resolve(ctx.e)
   const elapsed = elapsedOf(ctx.now, await $.clock.now())
-  const cells = Array.from({ length: SEEK_CELLS }, (_, i) => i)
+  const count = seekCellsFor(ctx.e.surface)
+  const cells = Array.from({ length: count }, (_, i) => i)
 
   return (
     <Box key="seek-line" flexDirection="row">
       <Text dimColor>{' '.repeat(ctx.lead.length)}</Text>
       {cells.map(i => {
-        const isLit = isCellLit(i, elapsed, length)
-        const at = cellPosition(i, length)
+        const isLit = isCellLit(i, elapsed, length, count)
+        const at = cellPosition(i, length, count)
 
         return (
           <Button

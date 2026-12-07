@@ -1,6 +1,6 @@
 # sakura-desk
 
-A quiet glance at your work in the sakura strip above the prompt, a few dim characters at a time, with a handful of commands for the rest. Optional: it pairs with `sakura-hanami`, joining its strip, and keeps a row of its own without it.
+A quiet glance at your work in the sakura strip above the prompt, a few dim characters at a time, with a handful of commands for the rest. Optional: it pairs with `sakura-hanami`, joining its strip, and keeps a row of its own without it. While a `sakura-spotify` song is in the strip, the glance sits in a dim row just above it, so the song keeps its room.
 
 ```
 ⎇ main ●3 ↑2  ✓          the branch: files changed, commits to push; the pull request's checks

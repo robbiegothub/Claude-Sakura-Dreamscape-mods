@@ -52,3 +52,7 @@ Pause, skip and volume need Spotify Premium; without it the band just shows the 
 
 - No keys or tokens are in this repository. Your Spotify sign-in stays on your computer: on Windows the refresh token is encrypted with DPAPI for your account and kept in the mod's store under your Claude config folder. On macOS and Linux it is kept in memory only, so you sign in again each session.
 - The Spotify mod talks only to `accounts.spotify.com` and `api.spotify.com`, and polls gently: every 15 s at most while a song plays, less when paused or idle, backing off when offline.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

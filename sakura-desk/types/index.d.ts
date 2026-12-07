@@ -18,6 +18,16 @@ declare module 'claude-code' {
       // [state: git]
 
       // [state: activity]
+      /** The main conversation's reply while it runs (what the activity piece says); null between replies. */
+      activity: Shaped<{
+        turnId: string
+        startedAt: number
+        label: string
+        running: { id: string; label: string; isAgent: boolean }[]
+        reads: number
+        idleSince: number | null
+        recent: string[]
+      } | null>
 
       // [state: focus]
 

@@ -50,6 +50,8 @@ import {
   randomToken,
   REDIRECT_URI,
   settingsOf,
+  STRIP_COLUMNS,
+  fitWords,
   SIGNED_OUT,
   tokenError,
   uriOf,
@@ -262,7 +264,10 @@ async function part($: EngineInterface, e: RenderInput<'AbovePrompt'>, isJoined:
   // Liking needs no Premium, so the heart shows even where playback controls can't.
   const canHeart = shown !== 'offline' && isLikeable(now)
   const volume = canPlay ? pb.volume : undefined
-  const words = `${lineOf(now, shown).slice(2)}${pb.liked === true ? ' ♥' : ''}`
+  // Cut to the room the row has: a title wider than the window widened the
+  // part past its edge and carried the hover rows above it out of sight.
+  const room = e.props.bodyColumns - lead.length - (isJoined ? STRIP_COLUMNS : 0)
+  const words = fitWords(`${lineOf(now, shown).slice(2)}${pb.liked === true ? ' ♥' : ''}`, room)
   const ctx: BandContext = { e, now, pb, shown, canPlay, isJoined, lead }
   const before = settings.controls ? await featuresBand($, 'controls-start', ctx) : []
   const after = settings.controls ? await featuresBand($, 'controls-end', ctx) : []
@@ -270,20 +275,18 @@ async function part($: EngineInterface, e: RenderInput<'AbovePrompt'>, isJoined:
   const hasControls = settings.controls && (canPlay || canHeart || before.length + after.length + lines.length > 0)
 
   // The part grows to the row's end, so hovering anywhere right of the song
-  // counts, and shrinks to what the row has left (minWidth 0): a long title is
-  // cut short with … rather than widening the part past the window's edge,
-  // which carried the hover rows above it out of sight. The controls open on a line of their own just above the song: the
+  // counts. The controls open on a line of their own just above the song: the
   // desktop draws each Button natively, wider than the cells the band lays it
   // out in, so beside the song they would run off the edge. Above it, the song
   // stays under the pointer as the band grows upward.
   return (
-    <Box key="spotify" flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+    <Box key="spotify" flexDirection="column" flexGrow={1}>
       {hasControls ? (
         // Padding above the controls widens the hover area upward, so a pointer
         // drifting a little high while setting the volume keeps them open.
         <Box display="none" hover={{ display: 'flex' }} flexDirection="column" paddingTop="md">
           {lines}
-          <Box key="controls" flexDirection="row" minWidth={0}>
+          <Box key="controls" flexDirection="row">
             <Text dimColor>{' '.repeat(lead.length)}</Text>
             {before}
             {canPlay ? (
@@ -432,7 +435,7 @@ export const register: Register = (on, options) => {
     const { Box } = $.ui.resolve(e)
 
     return (
-      <Box key="spotify-join" flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0} alignItems="flex-end">
+      <Box key="spotify-join" flexDirection="row" flexGrow={1} alignItems="flex-end">
         {beneath}
         {joined}
       </Box>

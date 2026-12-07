@@ -1,30 +1,36 @@
 import { expect, test } from 'claude-code/testing'
 
-import type { Engine, On } from './kit'
+import { fitWords, STRIP_COLUMNS } from '../hooks/spotify'
+
 import { BAND, playingSession, TRACK } from './kit'
 
-const LONG = {
-  ...TRACK,
-  item: { ...TRACK.item, name: 'We Almost Drifted Apart Again Last Night Under the Lanterns (Slow Version)' },
-}
+const TITLE = 'We Almost Drifted Apart Again Last Night Under the Lanterns (Slow Version)'
+const LONG = { ...TRACK, item: { ...TRACK.item, name: TITLE } }
 
-async function longSession($: Engine, on: On) {
+test('the band’s words are cut to the room the row has', () => {
+  expect(fitWords('short', 40)).toBe('short')
+  expect(fitWords('a'.repeat(50), 40)).toBe(`${'a'.repeat(39)}…`)
+  expect(Array.from(fitWords(`drifting by: ${TITLE}`, 30)).length).toBe(30)
+  // Never below a readable 16, however narrow.
+  expect(fitWords('x'.repeat(30), 4)).toBe(`${'x'.repeat(15)}…`)
+  expect(STRIP_COLUMNS > 0).toBe(true)
+})
+
+test('a long title is cut short, so the part stays in the window with its hover rows', async ($, on) => {
   await playingSession($, on, LONG)
-}
-
-test('a long title shrinks the song part to the row, so the hover rows stay in sight', async ($, on) => {
-  await longSession($, on)
 
   for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...BAND, surface })
-    const part = await ui.find({ type: 'Box', key: 'spotify' })
+    const ui = await $.ui.mount({ ...BAND, surface, props: { ...BAND.props, bodyColumns: 60 } })
+    const line = (await ui.find({ type: 'Text', text: /drifting by/ }))?.text ?? ''
 
-    // It grows to the row's end, and gives way when the title is longer than the row.
+    // Its own row: 60 columns, less the lead `♪ `.
+    expect(line.startsWith('♪ drifting by: We Almost Drifted')).toBe(true)
+    expect(line.endsWith('…')).toBe(true)
+    expect(Array.from(line).length).toBe(60)
+    // The part keeps its plain layout: it grows to the row's end, nothing more.
+    const part = await ui.find({ type: 'Box', key: 'spotify' })
     expect(part?.props.flexGrow).toBe(1)
-    expect(part?.props.flexShrink).toBe(1)
-    expect(part?.props.minWidth).toBe(0)
-    expect((await ui.find({ type: 'Box', key: 'controls' }))?.props.minWidth).toBe(0)
-    expect((await ui.find({ type: 'Text', text: /drifting by/ }))?.props.wrap).toBe('truncate-end')
+    expect(part?.props.minWidth).toBe(undefined)
     await ui.unmount()
   }
 })

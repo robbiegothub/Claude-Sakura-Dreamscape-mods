@@ -341,6 +341,20 @@ export function lineOf(song: Song, status: 'playing' | 'paused' | 'offline'): st
   return `♪ ${lead}: ${song.title}${who}${status === 'offline' ? ' · offline' : ''}`
 }
 
+/** About how many columns the sakura-hanami strip takes before the song joins its row. */
+export const STRIP_COLUMNS = 44
+
+/**
+ * The band's words cut to `columns`, with … where cut: never wider than the
+ * row has room for, and never cut below a readable 16.
+ */
+export function fitWords(words: string, columns: number): string {
+  const room = Math.max(16, Math.floor(columns))
+  const chars = Array.from(words)
+
+  return chars.length <= room ? words : `${chars.slice(0, room - 1).join('').trimEnd()}…`
+}
+
 /** What `/sp` was asked to do. */
 export type QuickCommand =
   | { kind: 'next' | 'pause' | 'play' | 'like' }

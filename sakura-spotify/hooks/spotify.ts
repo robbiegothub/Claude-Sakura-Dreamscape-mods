@@ -345,21 +345,6 @@ export function lineOf(song: Song, status: 'playing' | 'paused' | 'offline'): st
 export const STRIP_COLUMNS = 44
 
 /**
- * How many columns the sakura-desk glance takes in the same strip: its pieces
- * (each a short text, by id), two spaces apart, and three more before them;
- * 0 when there's no glance. Read loosely: any other shape counts as none.
- */
-export function deskColumns(glance: unknown): number {
-  const parts = (glance as { parts?: unknown } | null)?.parts
-  const texts =
-    parts !== null && typeof parts === 'object'
-      ? Object.values(parts as Record<string, unknown>).filter((one): one is string => typeof one === 'string' && one !== '')
-      : []
-
-  return texts.length === 0 ? 0 : 3 + texts.reduce((sum, one) => sum + Array.from(one).length, 0) + 2 * (texts.length - 1)
-}
-
-/**
  * The band's words cut to `columns`, with … where cut: never wider than the
  * row has room for, and never cut below a readable 16.
  */

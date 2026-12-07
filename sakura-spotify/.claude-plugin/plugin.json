@@ -1,6 +1,6 @@
 {
   "name": "sakura-spotify",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "What's playing on Spotify, drifting by in a band above the prompt, with pause and skip on hover; tints the sakura-hanami scene's light for each song",
   "types": "./types/index.d.ts",
   "network": { "hosts": ["accounts.spotify.com", "api.spotify.com"] }

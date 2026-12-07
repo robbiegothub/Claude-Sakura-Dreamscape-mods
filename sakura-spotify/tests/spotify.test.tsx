@@ -19,6 +19,8 @@ import {
   nextDelay,
   parseCallback,
   parseNowPlaying,
+  parseQuick,
+  quickHelp,
 } from '../hooks/spotify'
 import { isTokenSafe, keychainAddLine, schemeFor } from '../hooks/vault'
 
@@ -604,4 +606,143 @@ test('a token with characters outside the URL-safe set never reaches security', 
   expect(text.includes('kept in memory only')).toBe(true)
   expect(kept.has('refresh')).toBe(false)
   expect(mac.ran.some(one => one.argv[0] === 'security' && one.argv[1] === '-i')).toBe(false)
+})
+
+// ------------------------------------------------------------- /sp quick
+
+test('/sp reads its words', () => {
+  expect(parseQuick('next')).toEqual({ kind: 'next' })
+  expect(parseQuick('  Pause ')).toEqual({ kind: 'pause' })
+  expect(parseQuick('play')).toEqual({ kind: 'play' })
+  expect(parseQuick('resume')).toEqual({ kind: 'play' })
+  expect(parseQuick('like')).toEqual({ kind: 'like' })
+  expect(parseQuick('vol 40')).toEqual({ kind: 'volume', volume: 40 })
+  expect(parseQuick('volume 0')).toEqual({ kind: 'volume', volume: 0 })
+  expect(parseQuick('vol 100%')).toEqual({ kind: 'volume', volume: 100 })
+  expect(parseQuick('vol 101').kind).toBe('help')
+  expect(parseQuick('vol -5').kind).toBe('help')
+  expect(parseQuick('vol loud').kind).toBe('help')
+  expect(parseQuick('vol').kind).toBe('help')
+  expect(parseQuick('')).toEqual({ kind: 'help' })
+  expect(parseQuick('dance').kind).toBe('help')
+  expect(parseQuick('next please').kind).toBe('help')
+  expect(quickHelp()).toBe('♪ Try /sp next · pause · play · like · vol 0–100')
+})
+
+/** A signed-in session with a song loaded; Spotify answers each control with `answer`. */
+async function quickSession(
+  $: Parameters<TestBody>[0],
+  on: Parameters<TestBody>[1],
+  answer: (method: string, url: string) => ReturnType<typeof json> | undefined = () => undefined,
+  player: unknown = TRACK,
+) {
+  const clock = mock.clock(on, { now: Date.parse('2026-12-07T12:00:00Z') })
+  mock.store(on, { clientId: CLIENT_ID, refresh: { scheme: 'dpapi', blob: 'abcdef' } })
+  const asked: string[] = []
+  const toasts: string[] = []
+  const scope = 'user-modify-playback-state user-library-modify'
+
+  on('command.register', () => ({ value: { command: 'sp' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', (_, e) => {
+    toasts.push(String((e as { text?: unknown }).text))
+
+    return { value: undefined }
+  })
+  on('process.run', () => ({ value: { exitCode: 0, stdout: 'fake-refresh', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('http.fetch', (_, e) => {
+    const method = e.init?.method ?? 'GET'
+
+    if (e.url.endsWith('/api/token')) {
+      return json(200, { access_token: 'fake-access', expires_in: 3600, scope })
+    }
+
+    if (e.url.includes('/me/library/contains')) {
+      return json(200, [false])
+    }
+
+    if (method === 'GET') {
+      return player === null ? json(204, null) : json(200, player)
+    }
+
+    asked.push(`${method} ${e.url}`)
+
+    return answer(method, e.url) ?? json(204, null)
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(2_000)
+
+  return { asked, toasts, sp: async (args: string) => (await runCommand($, 'sp', args)).text }
+}
+
+test('/sp next, pause, vol and like each reach their endpoint, in one short line', async ($, on) => {
+  const { asked, toasts, sp } = await quickSession($, on)
+  const result = await runCommand($, 'sp', 'next')
+
+  expect(result.text).toBe('♪ skipped')
+  expect(result.isTextDisplayOnly).toBe(true)
+  expect(asked.at(-1)).toBe('POST https://api.spotify.com/v1/me/player/next')
+
+  expect(await sp('pause')).toBe('♪ paused')
+  expect(asked.at(-1)).toBe('PUT https://api.spotify.com/v1/me/player/pause')
+
+  expect(await sp('vol 40')).toBe('♪ volume 40%')
+  expect(asked.at(-1)).toBe('PUT https://api.spotify.com/v1/me/player/volume?volume_percent=40')
+
+  expect(await sp('volume 0')).toBe('♪ volume 0%')
+  expect(asked.at(-1)).toBe('PUT https://api.spotify.com/v1/me/player/volume?volume_percent=0')
+
+  expect(await sp('like')).toBe('♥ added to your Liked Songs')
+  expect(asked.at(-1)).toBe('PUT https://api.spotify.com/v1/me/library?uris=spotify%3Atrack%3A4uLU6hMCjMI75M1A2tKUQC')
+  expect(await sp('like')).toBe('♡ removed from your Liked Songs')
+  expect(asked.at(-1)).toBe('DELETE https://api.spotify.com/v1/me/library?uris=spotify%3Atrack%3A4uLU6hMCjMI75M1A2tKUQC')
+
+  // The line says it all: no toast on top.
+  expect(toasts).toEqual([])
+
+  const before = asked.length
+  expect(await sp('')).toBe('♪ Try /sp next · pause · play · like · vol 0–100')
+  expect(await sp('vol 400')).toBe('♪ the volume is a number from 0 to 100. Try /sp next · pause · play · like · vol 0–100')
+  expect(asked.length).toBe(before)
+})
+
+test('/sp play and resume reach play from a pause', async ($, on) => {
+  const { asked, sp } = await quickSession($, on, undefined, { ...TRACK, is_playing: false })
+
+  expect(await sp('play')).toBe('♪ playing')
+  expect(asked.at(-1)).toBe('PUT https://api.spotify.com/v1/me/player/play')
+  expect(await sp('resume')).toBe('♪ playing')
+  expect(asked.filter(one => one.endsWith('/me/player/play')).length).toBe(2)
+  expect(await sp('pause')).toBe('♪ already paused')
+})
+
+test('/sp without Premium, and with no active device', async ($, on) => {
+  const { sp } = await quickSession($, on, (_, url) =>
+    url.endsWith('/next')
+      ? json(403, { error: { status: 403, message: 'Player command failed: Premium required', reason: 'PREMIUM_REQUIRED' } })
+      : json(404, { error: { status: 404, message: 'Player command failed: No active device found', reason: 'NO_ACTIVE_DEVICE' } }),
+  )
+
+  expect(await sp('next')).toBe('♪ That needs Spotify Premium (liking doesn’t).')
+  expect(await sp('vol 30')).toBe('♪ No active Spotify device: start playing in the Spotify app first.')
+})
+
+test('/sp with nothing playing', async ($, on) => {
+  const { asked, sp } = await quickSession($, on, () => json(404, { error: { status: 404, reason: 'NO_ACTIVE_DEVICE' } }), null)
+
+  expect(await sp('pause')).toBe('♪ Nothing is playing right now.')
+  expect(await sp('like')).toBe('♪ Nothing is playing right now.')
+  expect(asked.length).toBe(0)
+  expect(await sp('play')).toBe('♪ No active Spotify device: start playing in the Spotify app first.')
+})
+
+test('/sp signed out', async ($, on) => {
+  mock.clock(on, { now: 0 })
+  mock.store(on, {})
+  on('command.register', () => ({ value: { command: 'sp' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await runCommand($, 'sp', 'next')).text).toBe('♪ Not signed in to Spotify: run /spotify-login first.')
 })

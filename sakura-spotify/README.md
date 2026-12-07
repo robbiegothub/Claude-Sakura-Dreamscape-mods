@@ -14,6 +14,14 @@ Shows what's playing on Spotify in a quiet band above the prompt (`♪ drifting 
 - `/spotify-login`: sign in (again); the Client ID is remembered.
 - `/spotify-logout`: disconnect and delete the stored sign-in (from the Keychain or keyring too).
 - `/spotify`: connection, song, next poll and where the sign-in is kept.
+- `/sp <word>`: quick control from the prompt, answered with one short line:
+  - `/sp next` (or `skip`): skip to the next song.
+  - `/sp pause`, `/sp play` (or `resume`).
+  - `/sp like`: add the song to your Liked Songs, or remove it if it's already there, like the ♡.
+  - `/sp vol 40` (or `volume 40`): set the volume, 0–100.
+  - `/sp` alone, or an unknown word, shows a short help.
+
+  It says so plainly when you're not signed in, nothing is playing, no Spotify device is active, or the control needs Premium.
 
 ## What it keeps, and where
 

@@ -329,3 +329,48 @@ export function lineOf(song: Song, status: 'playing' | 'paused' | 'offline'): st
 
   return `♪ ${lead}: ${song.title}${who}${status === 'offline' ? ' · offline' : ''}`
 }
+
+/** What `/sp` was asked to do. */
+export type QuickCommand =
+  | { kind: 'next' | 'pause' | 'play' | 'like' }
+  | { kind: 'volume'; volume: number }
+  | { kind: 'help'; problem?: string }
+
+/**
+ * Reads `/sp`'s arguments: `next`, `pause`, `play` (or `resume`), `like`,
+ * `vol 40` (or `volume 40`, `vol 40%`). Anything else asks for the help.
+ */
+export function parseQuick(args: string): QuickCommand {
+  const [verb = '', value, ...rest] = args.trim().toLowerCase().split(/\s+/).filter(Boolean)
+
+  if (rest.length > 0) {
+    return { kind: 'help', problem: '/sp takes one word, or vol and a number' }
+  }
+
+  switch (verb) {
+    case 'next':
+    case 'skip':
+    case 'pause':
+    case 'like':
+      return value === undefined ? { kind: verb === 'skip' ? 'next' : verb } : { kind: 'help', problem: `${verb} takes nothing after it` }
+    case 'play':
+    case 'resume':
+      return value === undefined ? { kind: 'play' } : { kind: 'help', problem: `${verb} takes nothing after it` }
+    case 'vol':
+    case 'volume': {
+      const match = /^(\d{1,3})%?$/.exec(value ?? '')
+      const volume = match === null ? NaN : Number(match[1])
+
+      return volume >= 0 && volume <= 100 ? { kind: 'volume', volume } : { kind: 'help', problem: 'the volume is a number from 0 to 100' }
+    }
+    case '':
+      return { kind: 'help' }
+    default:
+      return { kind: 'help', problem: `“${verb}” isn’t a /sp command` }
+  }
+}
+
+/** `/sp`'s short help, after what was wrong, if anything. */
+export function quickHelp(problem?: string): string {
+  return `♪ ${problem === undefined ? '' : `${problem}. `}Try /sp next · pause · play · like · vol 0–100`
+}

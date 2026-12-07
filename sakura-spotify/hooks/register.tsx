@@ -20,7 +20,9 @@ import {
   parseContains,
   parseCallback,
   parseNowPlaying,
+  parseQuick,
   parseTokens,
+  quickHelp,
   randomToken,
   REDIRECT_URI,
   tokenError,
@@ -501,26 +503,58 @@ async function checkLiked($: EngineInterface, now: Song, token: string): Promise
   }
 }
 
-/** Likes the song, or unlikes one already liked: shown at once, undone if Spotify refuses. */
-async function toggleLike($: EngineInterface): Promise<void> {
+/** How a like, or a playback control, came out; `/sp` words each one. */
+type Outcome =
+  | 'ok'
+  | 'liked'
+  | 'unliked'
+  | 'nothing-playing'
+  | 'not-likeable'
+  | 'relogin-to-like'
+  | 'signed-out'
+  | 'offline'
+  | 'premium'
+  | 'no-device'
+  | 'no-volume'
+  | { error: string }
+
+/** What a missing access token means for a control. */
+function noTokenOutcome(token: NoToken): Outcome {
+  return token.fail === 'refused' ? { error: token.detail ?? 'Spotify refused' } : token.fail
+}
+
+/**
+ * Likes the song, or unlikes one already liked: shown at once, undone if
+ * Spotify refuses. Toasts how it went unless `quiet` (`/sp` says it instead).
+ */
+async function toggleLike($: EngineInterface, quiet = false): Promise<Outcome> {
+  const say = (text: string, timeoutMs?: number) => {
+    if (!quiet) {
+      $.ui.toast(text, timeoutMs === undefined ? undefined : { timeoutMs })
+    }
+  }
   const now = await read($, song)
 
-  if (now === null || !isLikeable(now)) {
-    return
+  if (now === null) {
+    return 'nothing-playing'
+  }
+
+  if (!isLikeable(now)) {
+    return 'not-likeable'
   }
 
   if ((await canLike($)) === false) {
-    $.ui.toast(RELOGIN_TO_LIKE, { timeoutMs: 8_000 })
+    say(RELOGIN_TO_LIKE, 8_000)
 
-    return
+    return 'relogin-to-like'
   }
 
   const token = await accessToken($)
 
   if (typeof token !== 'string') {
-    $.ui.toast('♪ Spotify is not connected right now.')
+    say('♪ Spotify is not connected right now.')
 
-    return
+    return noTokenOutcome(token)
   }
 
   const before = await read($, playback)
@@ -538,15 +572,15 @@ async function toggleLike($: EngineInterface): Promise<void> {
     })
   } catch {
     await setPlayback($, { ...(await read($, playback)), liked: isLiked })
-    $.ui.toast('♪ Spotify could not be reached.')
+    say('♪ Spotify could not be reached.')
 
-    return
+    return 'offline'
   }
 
   if (res.ok) {
-    $.ui.toast(isLiked ? '♡ Removed from your Liked Songs' : '♥ Added to your Liked Songs', { timeoutMs: 2_500 })
+    say(isLiked ? '♡ Removed from your Liked Songs' : '♥ Added to your Liked Songs', 2_500)
 
-    return
+    return isLiked ? 'unliked' : 'liked'
   }
 
   await setPlayback($, { ...(await read($, playback)), liked: isLiked })
@@ -557,12 +591,14 @@ async function toggleLike($: EngineInterface): Promise<void> {
       access = undefined
     }
 
-    $.ui.toast(res.status === 403 ? RELOGIN_TO_LIKE : '♪ Spotify: try again in a moment.', { timeoutMs: 8_000 })
+    say(res.status === 403 ? RELOGIN_TO_LIKE : '♪ Spotify: try again in a moment.', 8_000)
 
-    return
+    return res.status === 403 ? 'relogin-to-like' : { error: 'try again in a moment' }
   }
 
-  $.ui.toast(`♪ Spotify: ${message ?? `HTTP ${res.status}`}`)
+  say(`♪ Spotify: ${message ?? `HTTP ${res.status}`}`)
+
+  return { error: message ?? `HTTP ${res.status}` }
 }
 
 // --------------------------------------------------------------- controls
@@ -572,13 +608,22 @@ type Action = 'pause' | 'play' | 'next' | { volume: number }
 // The last volume before a mute, so unmuting goes back to it.
 let unmuteTo = 50
 
-async function control($: EngineInterface, action: Action): Promise<void> {
+/**
+ * Pauses, plays, skips or sets the volume. Toasts what went wrong unless
+ * `quiet` (`/sp` says it instead), and answers how it came out.
+ */
+async function control($: EngineInterface, action: Action, quiet = false): Promise<Outcome> {
+  const say = (text: string) => {
+    if (!quiet) {
+      $.ui.toast(text)
+    }
+  }
   const token = await accessToken($)
 
   if (typeof token !== 'string') {
-    $.ui.toast('♪ Spotify is not connected right now.')
+    say('♪ Spotify is not connected right now.')
 
-    return
+    return noTokenOutcome(token)
   }
 
   const path =
@@ -608,15 +653,15 @@ async function control($: EngineInterface, action: Action): Promise<void> {
       timeoutMs: 10_000,
     })
   } catch {
-    $.ui.toast('♪ Spotify could not be reached.')
+    say('♪ Spotify could not be reached.')
 
-    return
+    return 'offline'
   }
 
   if (res.ok) {
     schedule($, 900)
 
-    return
+    return 'ok'
   }
 
   const { reason, message } = apiReason(res.text)
@@ -625,33 +670,103 @@ async function control($: EngineInterface, action: Action): Promise<void> {
     const last = await read($, playback)
     await setPlayback($, { ...last, canControl: false })
 
-    if (!hasPremiumToast) {
+    if (!hasPremiumToast && !quiet) {
       hasPremiumToast = true
-      $.ui.toast('♪ Pause and skip need Spotify Premium. The band will keep showing what is playing.')
+      say('♪ Pause and skip need Spotify Premium. The band will keep showing what is playing.')
     }
 
-    return
+    return 'premium'
   }
 
   if (reason === 'VOLUME_CONTROL_DISALLOW') {
     const { volume: _gone, ...rest } = await read($, playback)
     await setPlayback($, rest)
-    $.ui.toast('♪ This Spotify device does not let its volume be set from outside.')
+    say('♪ This Spotify device does not let its volume be set from outside.')
 
-    return
+    return 'no-volume'
   }
 
   if (reason === 'NO_ACTIVE_DEVICE' || res.status === 404) {
-    $.ui.toast('♪ No active Spotify device: start playing in the Spotify app first.')
+    say('♪ No active Spotify device: start playing in the Spotify app first.')
 
-    return
+    return 'no-device'
   }
 
   if (res.status === 401) {
     access = undefined
   }
 
-  $.ui.toast(`♪ Spotify: ${message ?? `HTTP ${res.status}`}`)
+  say(`♪ Spotify: ${message ?? `HTTP ${res.status}`}`)
+
+  return { error: res.status === 401 ? 'try again in a moment' : (message ?? `HTTP ${res.status}`) }
+}
+
+// ------------------------------------------------------------- /sp quick
+
+/** The one line `/sp` answers with, for how a command came out. */
+function quickLine(outcome: Outcome, done: string): string {
+  if (typeof outcome !== 'string') {
+    return `♪ Spotify: ${outcome.error}`
+  }
+
+  switch (outcome) {
+    case 'ok':
+      return done
+    case 'liked':
+      return '♥ added to your Liked Songs'
+    case 'unliked':
+      return '♡ removed from your Liked Songs'
+    case 'nothing-playing':
+      return '♪ Nothing is playing right now.'
+    case 'not-likeable':
+      return '♪ This one can’t be liked (a local file).'
+    case 'relogin-to-like':
+      return '♡ To like songs, run /spotify-login once more.'
+    case 'signed-out':
+      return '♪ Not signed in to Spotify: run /spotify-login first.'
+    case 'offline':
+      return '♪ Spotify could not be reached.'
+    case 'premium':
+      return '♪ That needs Spotify Premium (liking doesn’t).'
+    case 'no-device':
+      return '♪ No active Spotify device: start playing in the Spotify app first.'
+    case 'no-volume':
+      return '♪ This device doesn’t let its volume be set from outside.'
+  }
+}
+
+async function quick($: EngineInterface, args: string): Promise<string> {
+  const asked = parseQuick(args)
+
+  if (asked.kind === 'help') {
+    return quickHelp(asked.problem)
+  }
+
+  const pb = await read($, playback)
+
+  if (pb.status === 'signed-out' || pb.status === 'signing-in') {
+    return quickLine('signed-out', '')
+  }
+
+  const now = await read($, song)
+  const hasSong = now !== null && (pb.status === 'playing' || pb.status === 'paused')
+
+  switch (asked.kind) {
+    case 'like':
+      return quickLine(await toggleLike($, true), '')
+    case 'pause':
+      if (!hasSong) {
+        return quickLine('nothing-playing', '')
+      }
+
+      return pb.status === 'paused' ? '♪ already paused' : quickLine(await control($, 'pause', true), '♪ paused')
+    case 'play':
+      return pb.status === 'playing' && hasSong ? '♪ already playing' : quickLine(await control($, 'play', true), '♪ playing')
+    case 'next':
+      return quickLine(await control($, 'next', true), '♪ skipped')
+    case 'volume':
+      return quickLine(await control($, { volume: asked.volume }, true), `♪ volume ${asked.volume}%`)
+  }
 }
 
 // ------------------------------------------------------------------- band
@@ -783,6 +898,12 @@ export const register: Register = on => {
       immediate: true,
     })
     await $.command.register({
+      name: 'sp',
+      description: 'Spotify at a word: next, pause, play, like, vol 0–100',
+      argumentHint: 'next | pause | play | like | vol <0-100>',
+      immediate: true,
+    })
+    await $.command.register({
       name: 'spotify',
       description: 'Show the Spotify band’s connection, song and polling',
       immediate: true,
@@ -904,6 +1025,8 @@ export const register: Register = on => {
       isTextDisplayOnly: true,
     }
   })
+
+  on('command.run', { command: 'sp' }, async ($, e) => ({ text: await quick($, e.args), isTextDisplayOnly: true }))
 
   on('command.run', { command: 'spotify' }, async $ => {
     const pb = await read($, playback)

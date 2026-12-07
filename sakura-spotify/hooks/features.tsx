@@ -34,6 +34,7 @@ import { devicePiece, deviceWords, noteDevice } from './devices'
 import { panelCommand, registerPanel } from './panel'
 
 // [import: panel-data]
+import { panelDataOnPlayer } from './panel-data'
 
 // [import: panel-art]
 import { prefetchMissed } from './art'
@@ -83,6 +84,7 @@ export async function featuresOnPlayer($: EngineInterface, look: PlayerLook): Pr
   // [player: panel-view]
 
   // [player: panel-data]
+  await panelDataOnPlayer($, look)
 
   // [player: panel-art]
   // Pictures the side panel asked for and lacked (after a reload, a failed fetch).

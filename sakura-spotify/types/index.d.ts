@@ -87,6 +87,7 @@ declare module 'claude-code' {
       // [state: devices]
 
       // [state: soundtrack]
+      /** The songs heard this session, oldest first, at most 200. */ soundtrack: Shaped<Track[]>
 
       /** The side panel's "recently played", newest first; null until read. */
       recent: Shaped<Played[] | null>

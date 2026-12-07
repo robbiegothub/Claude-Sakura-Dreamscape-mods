@@ -23,6 +23,7 @@ import { checkLiked } from './like'
 // [import: seek]
 
 // [import: soundtrack]
+import { rememberSong, soundtrackSp } from './soundtrack'
 
 // [import: devices]
 
@@ -67,6 +68,7 @@ export async function featuresOnPlayer($: EngineInterface, look: PlayerLook): Pr
   // [player: seek]
 
   // [player: soundtrack]
+  await rememberSong($, look)
 
   // [player: devices]
 
@@ -92,6 +94,8 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
     // [sp: seek]
 
     // [sp: soundtrack]
+    case 'soundtrack':
+      return soundtrackSp($, words)
 
     // [sp: devices]
 
@@ -127,6 +131,7 @@ export function isFeatureVerb(verb: string): boolean {
     // [verbs: seek]
 
     // [verbs: soundtrack]
+    'soundtrack',
 
     // [verbs: devices]
 
@@ -152,6 +157,7 @@ export function featuresSpUsages(): string[] {
     // [usage: seek]
 
     // [usage: soundtrack]
+    'soundtrack',
 
     // [usage: devices]
 

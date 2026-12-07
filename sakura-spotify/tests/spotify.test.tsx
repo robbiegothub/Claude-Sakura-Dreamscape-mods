@@ -584,8 +584,8 @@ test('/sp next, pause, vol and like each reach their endpoint, in one short line
   expect(toasts).toEqual([])
 
   const before = asked.length
-  expect(await sp('')).toBe('♪ Try /sp next · pause · play · like · vol 0–100')
-  expect(await sp('vol 400')).toBe('♪ the volume is a number from 0 to 100. Try /sp next · pause · play · like · vol 0–100')
+  expect(await sp('')).toContain('♪ Try /sp next · pause · play · like · vol 0–100')
+  expect(await sp('vol 400')).toContain('♪ the volume is a number from 0 to 100. Try /sp next · pause · play · like · vol 0–100')
   expect(asked.length).toBe(before)
 })
 

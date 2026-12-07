@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { DEFAULTS, glanceText, PART_GAP, settingsOf, withPart } from '../hooks/core'
 import { featuresDeskUsages } from '../hooks/features'
-import { deskHelp, songShows } from '../hooks/register'
+import { deskHelp, songShows, withDeskAbove } from '../hooks/register'
 import { parseSettingWords, settingsList } from '../hooks/settings-words'
 
 import { BAND, runCommand, seedState, startSession } from './kit'
@@ -101,4 +101,16 @@ test('with a Spotify song in the strip, the glance keeps a row of its own', asyn
     expect((await own.find({ type: 'Text', text: /⎇ main/ }))?.text).toBe('⎇ main ↑2')
     await own.unmount()
   }
+})
+
+test('a glance in a row of its own is moved above the sakura strip', () => {
+  const row = (plugin: string) => ({ plugin })
+  const below = [row('sakura-hanami'), row('other'), row('sakura-desk')]
+
+  expect(withDeskAbove(below).map(one => one.plugin)).toEqual(['sakura-desk', 'sakura-hanami', 'other'])
+  // Already above, or either missing: left as it is.
+  const above = [row('sakura-desk'), row('sakura-hanami')]
+  expect(withDeskAbove(above)).toBe(above)
+  const alone = [row('sakura-desk'), row('other')]
+  expect(withDeskAbove(alone)).toBe(alone)
 })

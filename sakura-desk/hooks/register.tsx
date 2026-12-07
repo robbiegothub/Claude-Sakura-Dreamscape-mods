@@ -59,6 +59,25 @@ async function joinsStrip($: EngineInterface): Promise<boolean> {
   return !songShows(await read($, spotifySong).catch(() => null), await read($, spotifyPlayback).catch(() => null))
 }
 
+/**
+ * The band's rows with the desk's own row moved to just above the sakura
+ * strip's (when it sits below it), so a glance in a row of its own reads above
+ * the strip, not under it. Unchanged when either row is missing.
+ */
+export function withDeskAbove<R extends { plugin: string }>(rows: readonly R[]): readonly R[] {
+  const mine = rows.findIndex(row => row.plugin === 'sakura-desk')
+  const strip = rows.findIndex(row => row.plugin === 'sakura-hanami')
+
+  if (mine < 0 || strip < 0 || mine < strip) {
+    return rows
+  }
+
+  const ordered = rows.filter((_, i) => i !== mine)
+  ordered.splice(strip, 0, rows[mine]!)
+
+  return ordered
+}
+
 /** `/desk` alone or with a word nobody claims: what it offers. */
 export function deskHelp(problem?: string, more: readonly string[] = []): string {
   const words = ['settings', ...more].join(' · ')
@@ -168,6 +187,13 @@ export const register: Register = (on, options) => {
     }
 
     return (await part($, e, false)) ?? next(e)
+  })
+
+  // A glance in a row of its own sits above the sakura strip, not below it.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    const rows = withDeskAbove(e.props.rows)
+
+    return rows === e.props.rows ? next(e) : next({ ...e, props: { ...e.props, rows } })
   })
 
   // Joined to the sakura-hanami strip: whatever that row is, then the glance.

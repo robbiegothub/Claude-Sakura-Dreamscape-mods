@@ -27,6 +27,7 @@ import { checkLiked } from './like'
 // [import: devices]
 
 // [import: panel-view]
+import { panelCommand, registerPanel } from './panel'
 
 // [import: panel-data]
 
@@ -48,6 +49,7 @@ export function featuresRegister(on: On): void {
   // [register: devices]
 
   // [register: panel-view]
+  registerPanel(on)
 
   // [register: panel-data]
 
@@ -96,6 +98,8 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
     // [sp: devices]
 
     // [sp: panel-view]
+    case 'panel':
+      return panelCommand($)
 
     // [sp: panel-data]
 
@@ -131,6 +135,7 @@ export function isFeatureVerb(verb: string): boolean {
     // [verbs: devices]
 
     // [verbs: panel-view]
+    'panel',
 
     // [verbs: panel-data]
 
@@ -156,6 +161,7 @@ export function featuresSpUsages(): string[] {
     // [usage: devices]
 
     // [usage: panel-view]
+    'panel',
 
     // [usage: panel-data]
 

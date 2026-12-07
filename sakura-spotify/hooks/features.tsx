@@ -21,7 +21,7 @@ import { checkLiked } from './like'
 // [import: queue]
 
 // [import: seek]
-import { prevPiece, spPrev } from './seek'
+import { prevPiece, seekLine, spPrev, spSeek } from './seek'
 
 // [import: soundtrack]
 
@@ -95,6 +95,8 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
     case 'back':
     case 'previous':
       return spPrev($, verb, words)
+    case 'seek':
+      return spSeek($, words)
 
     // [sp: soundtrack]
 
@@ -133,6 +135,7 @@ export function isFeatureVerb(verb: string): boolean {
     'prev',
     'back',
     'previous',
+    'seek',
 
     // [verbs: soundtrack]
 
@@ -159,6 +162,7 @@ export function featuresSpUsages(): string[] {
 
     // [usage: seek]
     'prev',
+    'seek m:ss',
 
     // [usage: soundtrack]
 
@@ -196,6 +200,7 @@ export async function featuresBand($: EngineInterface, slot: BandSlot, ctx: Band
     // [hover-line: queue]
 
     // [hover-line: seek]
+    drawn.push(await seekLine($, ctx))
 
     // [hover-line: more]
   }

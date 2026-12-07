@@ -20,6 +20,8 @@ import type { InputOf, On } from './core'
 // [import: git]
 
 // [import: activity]
+import { activityHover, activitySessionStart, activityToolEnd, activityToolStart, activityTurnComplete, activityTurnStart } from './activity'
+import { chimeTurnComplete } from './chime'
 
 // [import: focus]
 import { focusCommand, focusHover, focusResume } from './focus'
@@ -63,6 +65,7 @@ export async function featuresSessionStart($: EngineInterface): Promise<void> {
   // [session-start: git]
 
   // [session-start: activity]
+  await activitySessionStart($)
 
   // [session-start: focus]
   await $.command.register({
@@ -107,6 +110,7 @@ export async function featuresTurnStart($: EngineInterface, e: InputOf<'turn.sta
   // [turn-start: git]
 
   // [turn-start: activity]
+  await activityTurnStart($, e)
 
   // [turn-start: more]
 }
@@ -118,6 +122,8 @@ export async function featuresTurnComplete($: EngineInterface, e: InputOf<'turn.
   // [turn-complete: git]
 
   // [turn-complete: activity]
+  await activityTurnComplete($, e)
+  chimeTurnComplete($, e)
 
   // [turn-complete: more]
 }
@@ -127,6 +133,7 @@ export async function featuresToolStart($: EngineInterface, e: InputOf<'tool.cal
   void e
 
   // [tool-start: activity]
+  await activityToolStart($, e)
 
   // [tool-start: more]
 }
@@ -139,6 +146,7 @@ export async function featuresToolEnd($: EngineInterface, e: InputOf<'tool.call'
   // [tool-end: git]
 
   // [tool-end: activity]
+  await activityToolEnd($, e)
 
   // [tool-end: more]
 }
@@ -211,6 +219,7 @@ export async function featuresHover($: EngineInterface, e: RenderInput<'AbovePro
   void lead
 
   // [hover: activity]
+  drawn.push(await activityHover($, e, lead))
 
   // [hover: focus]
   drawn.push(await focusHover($, e, lead))

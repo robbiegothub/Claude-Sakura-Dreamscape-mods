@@ -196,15 +196,14 @@ test('nowArt changes with the song, never with a plain poll, and goes when nothi
   await s.clock.advance(16_000)
   expect(s.art()).toEqual(['https://i.scdn.co/image/fake-300', 'https://i.scdn.co/image/fake-b'])
 
-  // Nothing plays, then the same song again: no write either way (the hub
-  // reaches features only on a look with a song; a drawing shows no picture
-  // while `song` is null).
+  // Nothing plays: the picture goes. Then the same song again: it comes back.
   s.player.body = null
   await s.clock.advance(16_000)
+  expect(s.art()).toEqual(['https://i.scdn.co/image/fake-300', 'https://i.scdn.co/image/fake-b', null])
   s.player.body = withArt('song-b', [{ url: 'https://i.scdn.co/image/fake-b', width: 300, height: 300 }])
   await s.clock.advance(120_000)
   expect(s.asked.filter(url => url.includes('/me/player?')).length).toBeGreaterThan(4)
-  expect(s.art()).toEqual(['https://i.scdn.co/image/fake-300', 'https://i.scdn.co/image/fake-b'])
+  expect(s.art()).toEqual(['https://i.scdn.co/image/fake-300', 'https://i.scdn.co/image/fake-b', null, 'https://i.scdn.co/image/fake-b'])
 
   // Never asked for, recently played is never read: polling stays as it was.
   expect(s.asked.some(url => url.includes('recently-played'))).toBe(false)

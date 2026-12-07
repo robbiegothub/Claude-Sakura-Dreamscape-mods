@@ -18,7 +18,7 @@ import {
   parseTokens,
   tokenError,
 } from './spotify'
-import { featuresOnPlayer } from './features'
+import { featuresOnIdle, featuresOnPlayer } from './features'
 import type { Sealed } from './vault'
 import { isSealed, keyOf, seal, unseal, wipe } from './vault'
 
@@ -278,6 +278,7 @@ async function poll($: EngineInterface): Promise<number | null> {
     if (token.fail === 'signed-out') {
       await setSong($, null)
       await setStatus($, 'signed-out', token.detail)
+      await idleFeatures($)
 
       return null
     }
@@ -335,6 +336,7 @@ async function poll($: EngineInterface): Promise<number | null> {
     idleStreak += 1
     await setSong($, null)
     await setStatus($, 'idle')
+    await idleFeatures($)
 
     return nextDelay({ kind: 'idle', streak: idleStreak })
   }
@@ -350,6 +352,15 @@ async function poll($: EngineInterface): Promise<number | null> {
   }
 
   return nextDelay(now.kind === 'playing' ? { kind: 'playing', remainingMs: now.remainingMs } : { kind: 'paused' })
+}
+
+/** Tells the features nothing plays; one failing never stops the polling. */
+async function idleFeatures($: EngineInterface): Promise<void> {
+  try {
+    await featuresOnIdle($)
+  } catch (error) {
+    $.ui.log(`sakura-spotify: ${String(error)}`)
+  }
 }
 
 /** Looks at the player again in `ms`, in place of the look already planned. */

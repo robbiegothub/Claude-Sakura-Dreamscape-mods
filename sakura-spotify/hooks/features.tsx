@@ -11,6 +11,7 @@ import { checkLiked } from './like'
 // The points:
 // - featuresRegister: its hooks (`on(...)`), once per load
 // - featuresOnPlayer: each look at the player that found a song (playing or paused)
+// - featuresOnIdle: each look that found nothing playing (or the sign-in gone)
 // - featuresSp: its `/sp` words; answer the line `/sp` shows, or undefined if not its word
 // - featuresSpUsages: how `/sp help` lists its words
 // - featuresSpSignedOut: its words that also work while signed out (settings)
@@ -35,7 +36,7 @@ import { devicePiece, deviceWords, noteDevice } from './devices'
 import { panelCommand, registerPanel } from './panel'
 
 // [import: panel-data]
-import { panelDataOnPlayer } from './panel-data'
+import { panelDataOnIdle, panelDataOnPlayer } from './panel-data'
 
 // [import: panel-art]
 import { prefetchMissed } from './art'
@@ -93,6 +94,14 @@ export async function featuresOnPlayer($: EngineInterface, look: PlayerLook): Pr
   await prefetchMissed($)
 
   // [player: more]
+}
+
+/** Each look at the player that found nothing playing, or found the sign-in gone. */
+export async function featuresOnIdle($: EngineInterface): Promise<void> {
+  // The side panel's picture goes with the song.
+  await panelDataOnIdle($)
+
+  // [idle: more]
 }
 
 /** A feature's `/sp` word, `verb` lowercased; undefined when none claims it. */

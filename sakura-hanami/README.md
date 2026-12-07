@@ -2,7 +2,7 @@
 
 A pastel sakura dreamscape for the Claude Code desktop app. Behind the conversation a sakura branch blooms and sheds as the context fills toward auto-compaction, the sun (or the moon, in dark mode) crosses the sky with the 5-hour limit, seven festival lanterns go out with the weekly limit, and a paper slip on the branch takes the shape of the model. Hills, a pagoda and a far ferris wheel fade into mist over still water.
 
-Above the prompt, the Engawa strip sums it up in one line (hover it for the exact figures), and `/omikuji` draws a fortune slip with every figure spelled out. When the branch is nearly bare, close to auto-compaction, the strip shows a **🧹 compact** button that runs `/compact` for you (pressed mid-reply, it runs once the reply ends). With the sibling mod `sakura-spotify`, the song playing tints the light and sails across the water on a paper boat.
+Above the prompt, the Engawa strip sums it up in one line (hover it for the exact figures), and `/omikuji` draws a fortune slip with every figure spelled out. When the branch is nearly bare, close to auto-compaction, the strip shows a **🧹 compact** button that runs `/compact` for you (pressed mid-reply, it runs once the reply ends). With the sibling mod `sakura-spotify`, the song playing tints the light and sails across the water on a paper boat, which glides to its new place when you seek within the song.
 
 ## Settings
 

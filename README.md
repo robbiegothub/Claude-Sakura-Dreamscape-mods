@@ -18,7 +18,7 @@ Two mods for [Claude Code](https://claude.com/claude-code) that turn the desktop
   - **the paper slip** on the branch takes the shape of the **model** you're using (haiku, sonnet, opus, fable).
 
   A strip above the prompt shows the same at a glance (hover it for exact numbers), and `/omikuji` draws a fortune slip with every figure. When the branch is nearly bare, a 🧹 button in the strip runs `/compact` in one click. Press the speaker in the session's title bar for a quiet garden ambience: a soft breeze and sparse wind chimes, with small chimes when you send and when Claude finishes.
-- **sakura-spotify**, optional: what's playing on Spotify, `♪ drifting by: title — artist`, in the same strip, with pause, skip, volume and a ♡ to like the song when you hover it. With sakura-hanami on, a paper boat carrying the song's title crosses the water over the length of the song, and each new song tints the light.
+- **sakura-spotify**, optional: what's playing on Spotify, `♪ drifting by: title — artist`, in the same strip. Hover it for up next, a progress line to click and seek, ⏮ ⏸ ⏭, a ♡ to like the song, volume and the device it plays on. `/sp panel` opens a side panel with the album art, up next and recently played. With sakura-hanami on, a paper boat carrying the song's title crosses the water over the length of the song, and each new song tints the light.
 
 Each mod works on its own; turn either off in `/plugin` without touching the other.
 
@@ -64,22 +64,23 @@ Each person uses their own Spotify app, so nobody's keys are shared:
 
 Commands:
 
-- `/sp next`, `/sp pause`, `/sp play`, `/sp like`, `/sp vol 40`: control Spotify without leaving the keyboard.
+- `/sp next`, `/sp prev`, `/sp pause`, `/sp play`, `/sp seek 1:30`, `/sp like`, `/sp vol 40`: control Spotify without leaving the keyboard.
+- `/sp queue <song>` plays a song next, `/sp device <name>` moves playback to another device, `/sp soundtrack save` keeps this session's songs as a private playlist, and `/sp panel` opens the side panel. `/sp help` lists every word.
 - `/spotify` shows the connection; `/spotify-logout` disconnects and deletes the stored sign-in.
 
-Pause, skip and volume need Spotify Premium; without it the band just shows the song. The ♡ like button works on any account and adds the song to your Liked Songs (a ♥ shows after liked songs). Some devices (many phones and speakers) refuse outside volume changes, and the volume bars then hide.
+Pause, skip, seek, queue, moving devices and volume need Spotify Premium; without it the band just shows the song. Saving a soundtrack and the panel's recently played ask for `/spotify-login` once more the first time, to grant their permissions. The ♡ like button works on any account and adds the song to your Liked Songs (a ♥ shows after liked songs). Some devices (many phones and speakers) refuse outside volume changes, and the volume bars then hide.
 
 ## Settings
 
 Both mods have settings you change with no code to edit: in the desktop app with `/sakura` (for example `/sakura still`, `/sakura sound off`, and `/sakura` alone to see them all), and in a terminal also from each mod's entry in `/plugin`. `/sakura preview bare` shows the nearly-bare branch and its 🧹 button for three minutes, to try them out:
 
 - **sakura-hanami:** film grain, light circles, the paper boat, motion (`gentle`, or `still` for a calmer scene), the strip above the prompt, and the ambient sound. See [its README](sakura-hanami/README.md#settings).
-- **sakura-spotify:** the band, the hover controls, joining the sakura strip or keeping its own row, and the sign-in hint. See [its README](sakura-spotify/README.md#settings).
+- **sakura-spotify:** the band, the hover controls, joining the sakura strip or keeping its own row, and the sign-in hint, each changed with `/sp <setting> on|off` (`/sp settings` lists them). See [its README](sakura-spotify/README.md#settings).
 
 ## Privacy
 
 - No keys or tokens are in this repository. Your Spotify sign-in stays on your computer: on Windows the refresh token is encrypted with DPAPI for your account and kept in the mod's store under your Claude config folder. On macOS it goes in your login Keychain, and on Linux in the system keyring; the mod's store keeps only a marker saying where. Where none of these works, it is kept in memory only, so you sign in again each session.
-- The Spotify mod talks only to `accounts.spotify.com` and `api.spotify.com`, and polls gently: every 15 s at most while a song plays, less when paused or idle, backing off when offline.
+- The Spotify mod talks only to `accounts.spotify.com`, `api.spotify.com` and, for the side panel's album art, `i.scdn.co`. It polls gently: every 15 s at most while a song plays, less when paused or idle, backing off when offline.
 
 ## License
 

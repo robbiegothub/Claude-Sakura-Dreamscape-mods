@@ -20,7 +20,7 @@ import { checkLiked } from './like'
 import { SETTINGS_VERBS, spSettings } from './settings-words'
 
 // [import: queue]
-import { readQueueOnce, upNextPiece } from './queue'
+import { readQueueOnce, spQueue, upNextPiece } from './queue'
 
 // [import: seek]
 
@@ -100,6 +100,8 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
       return spSettings($, verb, words)
 
     // [sp: queue]
+    case 'queue':
+      return spQueue($, words)
 
     // [sp: seek]
 
@@ -140,6 +142,7 @@ export function isFeatureVerb(verb: string): boolean {
     ...SETTINGS_VERBS,
 
     // [verbs: queue]
+    'queue',
 
     // [verbs: seek]
 
@@ -168,6 +171,7 @@ export function featuresSpUsages(): string[] {
     'settings',
 
     // [usage: queue]
+    'queue <song>',
 
     // [usage: seek]
 

@@ -4,17 +4,25 @@ import type { EngineInterface, RenderNode } from 'claude-code'
 import type { Track, UpNext } from '../types'
 
 import type { BandContext, PlayerLook } from './core'
-import { dropAccess } from './core'
+import { dropAccess, quickLine, send } from './core'
 import { API } from './spotify'
 
 // Up next: what Spotify will play after the song, read once per song from
 // `GET /me/player/queue`, shown as one dim line above the hover controls and
-// kept in the `queue` state for the side panel.
+// kept in the `queue` state for the side panel. And `/sp queue <song>`, which
+// searches Spotify and adds the best match to the queue.
 
+const song = atom({ plugin: 'sakura-spotify', key: 'song' } as const, null, { shape: 'song-2' })
 const queue = atom({ plugin: 'sakura-spotify', key: 'queue' } as const, null, { shape: 'queue-1' })
 
 /** How many of the queue's items are kept: the queue answer can run to twenty or more. */
 export const UP_NEXT_COUNT = 5
+
+/** Search results asked for. Spotify's limit is 0 to 10 since February 2026 (default 5). */
+export const SEARCH_LIMIT = 5
+
+/** How many `/sp queue` lists. */
+export const LIST_COUNT = 5
 
 /** The song the queue was last asked for (in this copy of the module), so each song asks once. */
 let askedFor: string | undefined
@@ -125,6 +133,33 @@ export function parseQueue(text: string, forSong: string, at: number, count = UP
   return { forSong, items, at }
 }
 
+/** The best match from a track search (Spotify ranks it first); null for none. */
+export function parseSearch(text: string): Track | null {
+  try {
+    const body = JSON.parse(text) as { tracks?: { items?: unknown } }
+    const items = Array.isArray(body?.tracks?.items) ? (body.tracks.items as unknown[]) : []
+
+    for (const value of items) {
+      const track = trackOf(value)
+
+      if (track !== null) {
+        return track
+      }
+    }
+
+    return null
+  } catch {
+    return null
+  }
+}
+
+/** The search address for what was typed after `/sp queue`; null for nothing typed. */
+export function searchPath(words: readonly string[]): string | null {
+  const q = words.join(' ').trim()
+
+  return q === '' ? null : `search?q=${encodeURIComponent(q)}&type=track&limit=${SEARCH_LIMIT}`
+}
+
 /** `Title — Artist`, or the title alone where there is no artist. */
 export function nameOf(track: Pick<Track, 'title' | 'artist'>): string {
   return track.artist === '' ? track.title : `${track.title} — ${track.artist}`
@@ -133,6 +168,15 @@ export function nameOf(track: Pick<Track, 'title' | 'artist'>): string {
 /** The band's line for what plays next. */
 export function upNextLine(next: Track): string {
   return `up next: ${nameOf(next)}`
+}
+
+/** What `/sp queue` alone answers: the next few, in short lines. */
+export function queueList(upNext: UpNext | null, count = LIST_COUNT): string {
+  if (upNext === null || upNext.items.length === 0) {
+    return '♪ Nothing is queued after this song.'
+  }
+
+  return ['♪ up next', ...upNext.items.slice(0, count).map((track, i) => `  ${i + 1}. ${nameOf(track)}`)].join('\n')
 }
 
 // ---------------------------------------------------------------- state
@@ -201,6 +245,74 @@ export async function readQueueOnce($: EngineInterface, look: PlayerLook): Promi
     // Not reached: a later look asks again.
     askedFor = undefined
   }
+}
+
+/** Reads the queue again now, for the song playing (after `/sp queue`). */
+async function rereadQueue($: EngineInterface): Promise<void> {
+  const now = await read($, song)
+
+  if (now === null) {
+    return
+  }
+
+  const { outcome, res } = await send($, 'GET', 'me/player/queue', { quiet: true, lookAgainMs: null })
+
+  if (outcome === 'ok' && res !== undefined) {
+    const next = parseQueue(res.text, now.id, await $.clock.now())
+
+    if (next !== null) {
+      askedFor = now.id
+      await keepQueue($, next)
+    }
+  }
+}
+
+// ------------------------------------------------------------------ /sp
+
+/** `/sp queue <song>`: searches, queues the best match. `/sp queue` alone lists the next few. */
+export async function spQueue($: EngineInterface, words: readonly string[]): Promise<string> {
+  const path = searchPath(words)
+
+  if (path === null) {
+    const found = await send($, 'GET', 'me/player/queue', { quiet: true, lookAgainMs: null })
+
+    if (found.outcome !== 'ok' || found.res === undefined) {
+      return quickLine(found.outcome, '')
+    }
+
+    const now = await read($, song)
+    const listed = parseQueue(found.res.text, now?.id ?? '', await $.clock.now())
+
+    if (now !== null && listed !== null) {
+      askedFor = now.id
+      await keepQueue($, listed)
+    }
+
+    return queueList(listed)
+  }
+
+  const search = await send($, 'GET', path, { quiet: true, lookAgainMs: null })
+
+  if (search.outcome !== 'ok' || search.res === undefined) {
+    return quickLine(search.outcome, '')
+  }
+
+  const best = parseSearch(search.res.text)
+
+  if (best === null) {
+    return `♪ No song found for “${words.join(' ').trim()}”.`
+  }
+
+  const added = await send($, 'POST', `me/player/queue?uri=${encodeURIComponent(best.uri)}`, {
+    quiet: true,
+    lookAgainMs: null,
+  })
+
+  if (added.outcome === 'ok') {
+    await rereadQueue($)
+  }
+
+  return quickLine(added.outcome, `♪ queued: ${nameOf(best)}`)
 }
 
 // ----------------------------------------------------------------- band

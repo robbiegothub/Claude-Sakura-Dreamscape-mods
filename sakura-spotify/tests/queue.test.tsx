@@ -1,11 +1,11 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { nameOf, parseQueue, smallestImage, trackOf, upNextLine } from '../hooks/queue'
+import { nameOf, parseQueue, parseSearch, queueList, searchPath, smallestImage, trackOf, upNextLine } from '../hooks/queue'
 
 import type { Engine, On } from './kit'
-import { BAND, CLIENT_ID, json, looks, TRACK } from './kit'
+import { BAND, CLIENT_ID, json, looks, runCommand, TRACK } from './kit'
 
-// Up next on hover.
+// Up next on hover, and `/sp queue <song>`.
 
 const IMAGES = [
   { url: 'https://i.scdn.co/image/big', width: 640, height: 640 },
@@ -43,6 +43,8 @@ const QUEUE = {
     trackItem('n7', 'Seventh'),
   ],
 }
+
+const SEARCH = { tracks: { items: [trackItem('s1', 'Moonlit Lanterns', 'Hoshi'), trackItem('s2', 'Other')] } }
 
 // --------------------------------------------------------------- parsing
 
@@ -87,6 +89,19 @@ test('queue: pictures, nameless items, and the lines it words', () => {
 
   expect(nameOf({ title: 'Solo', artist: '' })).toBe('Solo')
   expect(upNextLine(trackOf(trackItem('n1', 'Petal Rain'))!)).toBe('up next: Petal Rain — Aoi')
+  expect(queueList(null)).toBe('♪ Nothing is queued after this song.')
+  expect(queueList(parseQueue(JSON.stringify(QUEUE), 'x', 0), 3)).toBe(
+    ['♪ up next', '  1. Petal Rain — Aoi', '  2. Spring Talk — Garden Hour', '  3. Third — Aoi'].join('\n'),
+  )
+})
+
+test('search: the first track is the best match; the address keeps Spotify’s limit', () => {
+  expect(parseSearch(JSON.stringify(SEARCH))?.uri).toBe('spotify:track:s1')
+  expect(parseSearch('{"tracks":{"items":[]}}')).toBe(null)
+  expect(parseSearch('nope')).toBe(null)
+  expect(searchPath([])).toBe(null)
+  expect(searchPath(['  '])).toBe(null)
+  expect(searchPath(['moonlit', 'lanterns&co'])).toBe('search?q=moonlit%20lanterns%26co&type=track&limit=5')
 })
 
 // -------------------------------------------------------------- sessions
@@ -101,7 +116,7 @@ async function queueSession($: Engine, on: On, answer: Answer = () => undefined,
   const player = { current: TRACK as unknown }
   let queue: unknown = QUEUE
 
-  on('command.register', () => ({ value: { command: 'spotify' } }))
+  on('command.register', () => ({ value: { command: 'sp' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.toast', () => ({ value: undefined }))
   on('process.run', () => ({ value: { exitCode: 0, stdout: 'fake-refresh', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
@@ -128,6 +143,10 @@ async function queueSession($: Engine, on: On, answer: Answer = () => undefined,
       return json(200, queue)
     }
 
+    if (e.url.includes('/search?')) {
+      return json(200, SEARCH)
+    }
+
     return method === 'GET' ? json(200, player.current) : json(204, null)
   })
 
@@ -141,6 +160,7 @@ async function queueSession($: Engine, on: On, answer: Answer = () => undefined,
     setQueue: (next: unknown) => {
       queue = next
     },
+    sp: async (args: string) => (await runCommand($, 'sp', args)).text,
   }
 }
 
@@ -209,4 +229,75 @@ test('up next: nothing when the queue is empty or unknown', async ($, on) => {
   const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await terminal.find({ type: 'Text', text: /up next/ })).toBe(undefined)
   await terminal.unmount()
+})
+
+// ------------------------------------------------------------- /sp queue
+
+test('/sp queue <song> searches, queues the best match, and reads the queue again', async ($, on) => {
+  const { asked, sp } = await queueSession($, on)
+  const before = queueReads(asked)
+
+  expect(await sp('queue Moonlit Lanterns')).toBe('♪ queued: Moonlit Lanterns — Hoshi')
+
+  const search = asked.findIndex(one => one.startsWith('GET https://api.spotify.com/v1/search?'))
+  const add = asked.indexOf('POST https://api.spotify.com/v1/me/player/queue?uri=spotify%3Atrack%3As1')
+
+  expect(asked[search]).toBe('GET https://api.spotify.com/v1/search?q=Moonlit%20Lanterns&type=track&limit=5')
+  expect(add > search).toBe(true)
+  expect(queueReads(asked)).toBe(before + 1)
+})
+
+test('/sp queue alone lists the next few', async ($, on) => {
+  const { sp } = await queueSession($, on)
+
+  expect(await sp('queue')).toBe(
+    [
+      '♪ up next',
+      '  1. Petal Rain — Aoi',
+      '  2. Spring Talk — Garden Hour',
+      '  3. Third — Aoi',
+      '  4. Fourth — Aoi',
+      '  5. Fifth — Aoi',
+    ].join('\n'),
+  )
+})
+
+test('/sp queue: no result, Premium, no device', async ($, on) => {
+  let mode: 'none' | 'premium' | 'no-device' = 'none'
+  const { asked, sp } = await queueSession($, on, (method, url) => {
+    if (mode === 'none' && url.includes('/search?')) {
+      return json(200, { tracks: { items: [] } })
+    }
+
+    if (method === 'POST' && url.includes('/me/player/queue?')) {
+      return mode === 'premium'
+        ? json(403, { error: { status: 403, message: 'Player command failed: Premium required', reason: 'PREMIUM_REQUIRED' } })
+        : json(404, { error: { status: 404, message: 'Player command failed: No active device found', reason: 'NO_ACTIVE_DEVICE' } })
+    }
+
+    return undefined
+  })
+
+  expect(await sp('queue no such song')).toBe('♪ No song found for “no such song”.')
+  expect(asked.some(one => one.startsWith('POST https://api.spotify.com/v1/me/player/queue'))).toBe(false)
+
+  mode = 'premium'
+  expect(await sp('queue Moonlit Lanterns')).toBe('♪ That needs Spotify Premium (liking doesn’t).')
+
+  mode = 'no-device'
+  expect(await sp('queue Moonlit Lanterns')).toBe('♪ No active Spotify device: start playing in the Spotify app first.')
+})
+
+test('/sp queue signed out', async ($, on) => {
+  const { asked, sp } = await queueSession($, on, () => undefined, {})
+
+  expect(await sp('queue Moonlit Lanterns')).toBe('♪ Not signed in to Spotify: run /spotify-login first.')
+  expect(await sp('queue')).toBe('♪ Not signed in to Spotify: run /spotify-login first.')
+  expect(asked.length).toBe(0)
+})
+
+test('/sp help lists queue', async ($, on) => {
+  const { sp } = await queueSession($, on)
+
+  expect((await sp('help'))?.includes('queue <song>')).toBe(true)
 })

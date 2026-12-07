@@ -1,11 +1,9 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Playback } from '../types'
-
 import type { BandContext, Outcome } from './core'
 import { quickLine, send } from './core'
-import { elapsedOf } from './spotify'
+import { elapsedOf, SIGNED_OUT } from './spotify'
 
 // Moving within the music: ⏮ back one song, before ⏸ in the band's hover
 // controls, and `/sp prev`; a thin progress line above the controls whose
@@ -14,13 +12,7 @@ import { elapsedOf } from './spotify'
 // (Premium, `user-modify-playback-state`).
 
 const song = atom({ plugin: 'sakura-spotify', key: 'song' } as const, null, { shape: 'song-2' })
-// core.ts's SIGNED_OUT, spelled out: core loads this module through
-// features.tsx, so its consts are not yet set while this file's atoms are made.
-const playback = atom(
-  { plugin: 'sakura-spotify', key: 'playback' } as const,
-  { status: 'signed-out', canControl: true } as Playback,
-  { shape: 'playback-1' },
-)
+const playback = atom({ plugin: 'sakura-spotify', key: 'playback' } as const, SIGNED_OUT, { shape: 'playback-1' })
 
 /** Back one song. Toasts what went wrong unless `quiet` (`/sp` says it instead). */
 export async function previous($: EngineInterface, quiet = false): Promise<Outcome> {

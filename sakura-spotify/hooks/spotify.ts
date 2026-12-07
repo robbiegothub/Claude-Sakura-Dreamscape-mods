@@ -1,8 +1,15 @@
-import type { Song } from '../types'
+import type { Playback, Song } from '../types'
 
 // The Spotify Web API, as this mod uses it: sign-in by Authorization Code
 // with PKCE (no client secret anywhere), "currently playing", and the three
 // playback controls. Plain functions, so the tests can hold them.
+
+/**
+ * Playback while signed out. Here, not in core.ts: core loads the feature
+ * modules through features.tsx, so a value a module reads as it loads must come
+ * from a file outside that cycle.
+ */
+export const SIGNED_OUT: Playback = { status: 'signed-out', canControl: true }
 
 export const REDIRECT_URI = 'http://127.0.0.1:8763/callback'
 export const SCOPES =

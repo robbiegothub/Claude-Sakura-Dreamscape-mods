@@ -1,23 +1,20 @@
 import { atom, read } from 'claude-code'
 import type { EngineInterface, RenderInput, RenderNode, Timer } from 'claude-code'
 
-import type { Playback, Song, Track } from '../types'
+import type { Song, Track } from '../types'
 
 import { artNode } from './art'
 import type { On } from './core'
 import { control } from './core'
 import { toggleLike } from './like'
 import { playTrack, refreshRecent } from './panel-data'
-import { elapsedOf, isLikeable } from './spotify'
+import { elapsedOf, isLikeable, SIGNED_OUT } from './spotify'
 
 // The side panel: a pane beside the chat with the song, its picture, the
 // controls, what plays next and what played recently. Quiet on purpose: dim
 // text, plain buttons, nothing that moves faster than a gentle tick.
 
 const song = atom({ plugin: 'sakura-spotify', key: 'song' } as const, null, { shape: 'song-2' })
-// core.ts's SIGNED_OUT, spelled here: this file loads inside core's import
-// cycle (core → features → panel), before core's constants are set.
-const SIGNED_OUT: Playback = { status: 'signed-out', canControl: true }
 const playback = atom({ plugin: 'sakura-spotify', key: 'playback' } as const, SIGNED_OUT, {
   shape: 'playback-1',
 })

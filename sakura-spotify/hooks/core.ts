@@ -9,6 +9,7 @@ import {
   API,
   apiReason,
   DEFAULT_SETTINGS,
+  SIGNED_OUT,
   form,
   isClientId,
   isSongMoved,
@@ -28,7 +29,7 @@ import { isSealed, keyOf, seal, unseal, wipe } from './vault'
 
 export type On = Parameters<Register>[0]
 
-export const SIGNED_OUT: Playback = { status: 'signed-out', canControl: true }
+export { SIGNED_OUT }
 
 // Each file that reads or writes state declares its own atoms (the engine lists
 // what a file touches from the atoms written in it): the same plugin, key and

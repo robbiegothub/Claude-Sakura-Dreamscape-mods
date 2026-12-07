@@ -3,8 +3,9 @@ import type { Engine } from 'claude-code/testing'
 import type { On, ThemeSetArgs } from 'claude-code'
 
 import { parseSakura } from '../hooks/command'
+import { glideOf } from '../hooks/register'
 import { sceneOf, stageOf, stripOf } from '../hooks/metrics'
-import { boatLabel, MOOD_COUNT, sceneSvg } from '../hooks/scene'
+import { boatLabel, GLIDE_MS, MOOD_COUNT, sceneSvg } from '../hooks/scene'
 import type { Boat, SceneOptions } from '../hooks/scene'
 import { LOOK, PLAIN_LOOK } from '../hooks/palette'
 import { DEFAULTS, settingsOf } from '../hooks/settings'
@@ -155,6 +156,9 @@ test('the band leaves room for what joins its row', async ($, on) => {
 
 const SHIP: Boat = { label: 'x'.repeat(44), durationMs: 200_000, elapsedMs: 10_000, isPlaying: true }
 
+/** SHIP just after a seek forward from near the start: the glide's markup too. */
+const GLIDING: Boat = { ...SHIP, elapsedMs: 150_000, glideFromMs: 10_000, glideAgoMs: 400 }
+
 const EVERY_SETTING: SceneOptions[] = [true, false].flatMap(grain =>
   [true, false].flatMap(bokeh =>
     [true, false].flatMap(boat =>
@@ -197,8 +201,9 @@ test('every scene stays under the size limit with every setting', () => {
     for (const stage of [0, 1, 2, 3, 4, 5] as const) {
       for (const form of ['haiku', 'sonnet', 'opus', 'fable', 'other'] as const) {
         for (const mood of [null, 0, MOOD_COUNT - 1]) {
-          for (const ship of [null, SHIP]) {
-            const svg = sceneSvg({ stage, sun: 4, lanterns: 3, form }, mood, ship, options)
+          for (const ship of [null, SHIP, GLIDING]) {
+            // A clock reading as long as it can print, for the longest --t.
+            const svg = sceneSvg({ stage, sun: 4, lanterns: 3, form }, mood, ship, options, 86_399_900)
             expect(svg.length < 50_000).toBe(true)
             expect(svg.includes('<image')).toBe(false)
             expect(svg.includes('<filter')).toBe(false)
@@ -233,7 +238,7 @@ for (const [name, options] of [
         : { value: { value: undefined, version: 0 } },
     )
 
-    expect((await drawBackdrop($)) === sceneSvg(AT_REST, 2, AS_DRAWN)).toBe(true)
+    expect((await drawBackdrop($)) === sceneSvg(AT_REST, 2, AS_DRAWN, DEFAULTS, NOW)).toBe(true)
   })
 }
 
@@ -290,7 +295,7 @@ test(
     )
 
     const svg = await drawBackdrop($)
-    expect(svg === sceneSvg(AT_REST, 2, AS_DRAWN, { grain: false, bokeh: false, boat: false, motion: 'still' })).toBe(true)
+    expect(svg === sceneSvg(AT_REST, 2, AS_DRAWN, { grain: false, bokeh: false, boat: false, motion: 'still' }, NOW)).toBe(true)
     expect(svg.includes('class="grain"')).toBe(false)
     expect(svg.includes('class="bo"')).toBe(false)
     expect(svg.includes('class="sail"')).toBe(false)
@@ -529,4 +534,60 @@ test('/sakura preview bare puts the 🧹 button on the strip for three minutes',
   expect((await button()).found).toBe(true)
   await sakura($, 'preview off')
   expect((await button()).found).toBe(false)
+})
+
+test('a redraw carries every loop on by the clock, instead of restarting them', () => {
+  const key = { stage: 4, sun: 2, lanterns: 5, form: 'opus' } as const
+  const early = sceneSvg(key, 1, SHIP, DEFAULTS, 1_000)
+  const later = sceneSvg(key, 1, SHIP, DEFAULTS, 61_500)
+
+  expect(early.includes('style="--t:1s"')).toBe(true)
+  expect(later.includes('style="--t:61.5s"')).toBe(true)
+  // The same scene but for the clock: each loop's own offset is kept as --d,
+  // and one rule, last in the style, subtracts the clock from it.
+  expect(later.replace('--t:61.5s', '--t:1s')).toBe(early)
+  expect(early.includes(':root *{animation-delay:calc(var(--d,0s) - var(--t,0s))}</style>')).toBe(true)
+  // Only a gust and the boat keep an inline delay of their own; they start when drawn.
+  const inline = early.match(/animation-delay:/g) ?? []
+  expect(inline.length).toBe(1 + 1 + 5) // the rule, the boat, five gust petals
+  // A day's clock wraps, so --t stays short.
+  expect(sceneSvg(key, null, null, DEFAULTS, 86_400_000 + 2_000).includes('style="--t:2s"')).toBe(true)
+})
+
+test('after a seek the boat glides to its place, and only then', () => {
+  const at = 1_000_000
+  const song: Boat = { label: 'Hanami Dream — Aoi', durationMs: 200_000, elapsedMs: 60_000, isPlaying: true }
+
+  expect(glideOf(song, at)).toEqual(song)
+  // 1 s later, as it should be: no glide.
+  expect(glideOf({ ...song, elapsedMs: 61_000 }, at + 1_000)).toEqual({ ...song, elapsedMs: 61_000 })
+  // Then a seek forward to 2:30: it glides from where it was (1:02).
+  const sought = { ...song, elapsedMs: 150_000 }
+  expect(glideOf(sought, at + 2_000)).toEqual({ ...sought, glideFromMs: 62_000, glideAgoMs: 0 })
+  // A redraw a second into the glide carries it on, the same gap.
+  expect(glideOf({ ...song, elapsedMs: 151_000 }, at + 3_000)).toEqual({
+    ...song,
+    elapsedMs: 151_000,
+    glideFromMs: 63_000,
+    glideAgoMs: 1_000,
+  })
+  // Once the glide is done, a redraw draws the boat where it is.
+  expect(glideOf({ ...song, elapsedMs: 153_000 }, at + 2_000 + GLIDE_MS + 1_000)).toEqual({ ...song, elapsedMs: 153_000 })
+  // A song played again from its end, and a new song, start afresh.
+  expect(glideOf({ ...song, elapsedMs: 199_500 }, at + 60_000)?.glideFromMs).toBe(undefined)
+  expect(glideOf({ ...song, elapsedMs: 0 }, at + 61_000)?.glideFromMs).toBe(undefined)
+  expect(glideOf({ ...song, label: 'Another', elapsedMs: 90_000 }, at + 62_000)?.glideFromMs).toBe(undefined)
+  expect(glideOf(null, at + 63_000)).toBe(null)
+})
+
+test('the glide draws as one eased move, and not when motion is still', () => {
+  const key = { stage: 2, sun: 1, lanterns: 7, form: 'sonnet' } as const
+  const glide = sceneSvg(key, 1, GLIDING, DEFAULTS, 0)
+
+  // From 10 s to 150 s of 200 s: 1,800 × (10 − 150) / 200 = −1,260 px, 0.4 s along.
+  expect(glide.includes('@keyframes gl{0%{transform:translate(-1260px,0px)}100%{transform:translate(0px,0px)}}')).toBe(true)
+  expect(glide.includes('style="animation:gl 2400ms ease-in-out -400ms both"')).toBe(true)
+  expect(sceneSvg(key, 1, SHIP, DEFAULTS, 0).includes('animation:gl')).toBe(false)
+  expect(sceneSvg(key, 1, { ...GLIDING, glideAgoMs: GLIDE_MS }, DEFAULTS, 0).includes('animation:gl')).toBe(false)
+  expect(sceneSvg(key, 1, GLIDING, { ...DEFAULTS, motion: 'still' }, 0).includes('animation:gl')).toBe(false)
 })

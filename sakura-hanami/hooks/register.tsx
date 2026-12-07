@@ -18,7 +18,7 @@ import {
   untilOf,
 } from './metrics'
 import { LOOK, PLAIN_LOOK, problems, SCENE, SOUND_LOOK } from './palette'
-import { sceneAlt, sceneSvg } from './scene'
+import { GLIDE_MS, sceneAlt, sceneSvg } from './scene'
 import type { Boat } from './scene'
 import { settingsOf } from './settings'
 import type { Settings } from './settings'
@@ -163,6 +163,51 @@ function boatOf(playing: SceneSong, now: number): Boat | null {
     elapsedMs: Math.max(0, Math.min(playing.durationMs, ran)),
     isPlaying: playing.isPlaying,
   }
+}
+
+/** Where the boat was last drawn, and when: a seek glides from there. */
+let drawnBoat: (Boat & { at: number }) | undefined
+/** The glide under way after a seek: from where, and when it began. */
+let gliding: { label: string; fromMs: number; at: number } | undefined
+
+/**
+ * The boat with its glide, after a seek: when the same song is drawn more than
+ * three seconds from where the last drawing's boat would be by now, the boat
+ * glides from there (a redraw during the glide carries it on); not when the
+ * song had reached its end and plays again. Pure but for remembering the last
+ * drawing.
+ */
+export function glideOf(ship: Boat | null, now: number): Boat | null {
+  const last = drawnBoat
+
+  if (ship === null) {
+    drawnBoat = undefined
+    gliding = undefined
+
+    return null
+  }
+
+  drawnBoat = { ...ship, at: now }
+
+  if (last === undefined || last.label !== ship.label || last.durationMs !== ship.durationMs) {
+    gliding = undefined
+  } else {
+    const was = Math.min(ship.durationMs, last.isPlaying ? last.elapsedMs + (now - last.at) : last.elapsedMs)
+
+    // A song played again from its end (repeat) starts afresh, with no glide back.
+    if (Math.abs(was - ship.elapsedMs) > 3_000 && was < ship.durationMs - 3_000) {
+      gliding = { label: ship.label, fromMs: was, at: now }
+    }
+  }
+
+  if (gliding === undefined || gliding.label !== ship.label || now - gliding.at >= GLIDE_MS) {
+    return ship
+  }
+
+  // A redraw during the glide: its distance stays the gap at the seek.
+  const ran = ship.isPlaying ? now - gliding.at : 0
+
+  return { ...ship, glideFromMs: gliding.fromMs + ran, glideAgoMs: now - gliding.at }
 }
 
 /**
@@ -354,9 +399,10 @@ export const register: Register = (on, options) => {
     const key = await read($, scene)
     const playing = await read($, song).catch(() => null)
     const mood = typeof playing?.mood === 'number' ? playing.mood : null
-    const ship = playing === null ? null : boatOf(playing, await $.clock.now())
+    const now = await $.clock.now()
+    const ship = glideOf(playing === null ? null : boatOf(playing, now), now)
 
-    return <Svg source={sceneSvg(key, mood, ship, settings)} alt={sceneAlt(key, mood, ship, settings)} />
+    return <Svg source={sceneSvg(key, mood, ship, settings, now)} alt={sceneAlt(key, mood, ship, settings)} />
   })
 
   // The Engawa strip above the prompt; its exact figures show on hover. Hidden

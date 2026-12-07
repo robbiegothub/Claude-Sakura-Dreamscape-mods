@@ -291,7 +291,7 @@ function drifting(count: number, seed: number, isGust: boolean): string {
     // A gust plays once, as the scene is drawn for a new song; the rest loop.
     const timing = isGust
       ? `animation-duration:${n0(24 + rand() * 8)}s;animation-delay:${n1(rand() * 3)}s`
-      : `animation-duration:${n0(40 + rand() * 30)}s;animation-delay:${n0(-rand() * 70)}s`
+      : `animation-duration:${n0(40 + rand() * 30)}s;--d:${n0(-rand() * 70)}s`
     const flip = n1(10 + rand() * 6)
 
     return (
@@ -453,7 +453,7 @@ function clouds(): string {
         return `<ellipse cx="${n0(x + dx)}" cy="${n0(y + dy)}" rx="${n0(rx)}" ry="${n0(ry)}"/>`
       }).join('')
 
-      return `<g class="drift" fill="url(#cloud)" style="animation-duration:${200 + i * 45}s;animation-delay:-${i * 70}s">${puffs}</g>`
+      return `<g class="drift" fill="url(#cloud)" style="animation-duration:${200 + i * 45}s;--d:-${i * 70}s">${puffs}</g>`
     })
     .join('')
 }
@@ -469,7 +469,7 @@ function bokeh(): string {
     const y = 40 + rand() * 520
     const r = 14 + rand() * 28
 
-    return `<circle class="bo" cx="${n0(x)}" cy="${n0(y)}" r="${n0(r)}" fill="url(#bokeh)" opacity="0.28" style="animation-duration:${n0(60 + rand() * 40)}s;animation-delay:-${n0(rand() * 90)}s"/>`
+    return `<circle class="bo" cx="${n0(x)}" cy="${n0(y)}" r="${n0(r)}" fill="url(#bokeh)" opacity="0.28" style="animation-duration:${n0(60 + rand() * 40)}s;--d:-${n0(rand() * 90)}s"/>`
   }).join('')
 }
 
@@ -649,12 +649,26 @@ function shimmer(): string {
     const x = 100 + rand() * 2200
     const y = WATER_Y + 14 + rand() * 90
 
-    return `<ellipse class="shim" cx="${n0(x)}" cy="${n0(y)}" rx="${n0(60 + rand() * 140)}" ry="1.4" opacity="0.3" style="animation-delay:-${n0(rand() * 14)}s"/>`
+    return `<ellipse class="shim" cx="${n0(x)}" cy="${n0(y)}" rx="${n0(60 + rand() * 140)}" ry="1.4" opacity="0.3" style="--d:-${n0(rand() * 14)}s"/>`
   }).join('')
 }
 
-/** The song on the paper boat: its words, and where it stands. */
-export type Boat = { label: string; durationMs: number; elapsedMs: number; isPlaying: boolean }
+/**
+ * The song on the paper boat: its words, and where it stands. After a seek,
+ * `glideFromMs` is where the boat was, and `glideAgoMs` how long ago the seek
+ * was drawn: the boat glides from there to its place over GLIDE_MS.
+ */
+export type Boat = {
+  label: string
+  durationMs: number
+  elapsedMs: number
+  isPlaying: boolean
+  glideFromMs?: number
+  glideAgoMs?: number
+}
+
+/** How long the boat takes to glide to its new place after a seek. */
+export const GLIDE_MS = 2_400
 
 const BOAT_FROM = 300
 const BOAT_RUN = 1800
@@ -680,13 +694,23 @@ export function boatLabel(text: string): string {
  * the song stands, so it moves with no redraws; held still while paused, and
  * at its place in the song where motion is reduced.
  */
-function boat(b: Boat): string {
+function boat(b: Boat, isStill = false): string {
   const total = Math.max(1_000, Math.round(b.durationMs))
   const elapsed = Math.max(0, Math.min(total, Math.round(b.elapsedMs)))
   const at = (elapsed / total) * BOAT_RUN
+  const ago = Math.max(0, Math.round(b.glideAgoMs ?? 0))
+  // After a seek the boat glides to its place rather than jumping there:
+  // eased, from the gap between where it was and where it is.
+  const gap = b.glideFromMs === undefined ? 0 : ((Math.max(0, Math.min(total, b.glideFromMs)) - elapsed) / total) * BOAT_RUN
+  const isGliding = !isStill && Math.abs(gap) >= 1 && ago < GLIDE_MS
+  // Its own keyframes, the gap written out: an image's SVG ignores var() there.
+  const glide = isGliding
+    ? `<style>@keyframes gl{0%{transform:translate(${n0(gap)}px,0px)}100%{transform:translate(0px,0px)}}</style>` +
+      `<g style="animation:gl ${GLIDE_MS}ms ease-in-out -${ago}ms both">`
+    : '<g>'
 
   return (
-    `<g transform="translate(${BOAT_FROM} ${WATER_Y + 34})">` +
+    `<g transform="translate(${BOAT_FROM} ${WATER_Y + 34})">${glide}` +
     `<g class="sail" transform="translate(${n0(at)} 0)" style="animation-duration:${total}ms;animation-delay:-${elapsed}ms;animation-play-state:${b.isPlaying ? 'running' : 'paused'}">` +
     '<path class="wake" d="M-44 9Q-92 7 -150 11M-42 13Q-78 12 -112 15"/>' +
     '<ellipse cx="0" cy="12" rx="60" ry="7" fill="url(#bokeh)" opacity="0.6"/>' +
@@ -696,7 +720,7 @@ function boat(b: Boat): string {
     '</g>' +
     '<use href="#boat" transform="translate(0 22) scale(1 -0.55)" opacity="0.16"/>' +
     `<text class="bt" x="0" y="-58" text-anchor="middle">${boatLabel(b.label)}</text>` +
-    '</g></g></g>'
+    '</g></g></g></g>'
   )
 }
 
@@ -715,7 +739,7 @@ const HORIZON_STILL =
   '<g class="mist" style="animation-duration:170s"><rect x="-240" y="180" width="2880" height="110" fill="url(#mistg)"/></g>' +
   `<g id="near">${NEAR_HILLS}</g>` +
   '<rect x="-80" y="220" width="2560" height="132" fill="url(#fog2)"/>' +
-  '<g class="mist" style="animation-duration:230s;animation-delay:-90s"><rect x="-240" y="290" width="2880" height="80" fill="url(#mistg)"/></g>' +
+  '<g class="mist" style="animation-duration:230s;--d:-90s"><rect x="-240" y="290" width="2880" height="80" fill="url(#mistg)"/></g>' +
   // The still water and what it holds: the near hills upside down, fading.
   `<rect x="-80" y="${WATER_Y}" width="2560" height="140" fill="url(#water)"/>` +
   `<g clip-path="url(#wclip)" class="refl"><use href="#near" transform="translate(0 ${WATER_Y * 2}) scale(1 -1)"/></g>` +
@@ -908,6 +932,11 @@ function style(step: number | null, mood: number | null, isStill: boolean): stri
     '.slip-lav{fill:#D8CFE4}.slip-sky{fill:#CCDAE6}.slip-cream{fill:#E6DDE2}.slip-gold{fill:#DFD1B0}.rod{fill:#A87486}' +
     '.bh{fill:#D8CED7}.bp{fill:#E6DEE4}.bs{fill:#B3A6B8}.bh,.bp,.bs{stroke:#8E80A0}.wake{stroke:#9C8DBE;stroke-opacity:0.45}.bt{fill:#CDBFD8;fill-opacity:0.75}' +
     '}' +
+    // Every loop runs on the clock (--t, set on the root): a redraw for a seek
+    // or a new stage carries each one on where it was, instead of restarting
+    // them all at once. Last, so it wins over the classes' own timing; an
+    // inline delay (a gust, the boat) still wins over it.
+    ':root *{animation-delay:calc(var(--d,0s) - var(--t,0s))}' +
     (isStill ? STILL : '') +
     '</style>'
   )
@@ -924,13 +953,14 @@ export function sceneSvg(
   mood: number | null = null,
   ship: Boat | null = null,
   options: SceneOptions = DEFAULTS,
+  nowMs = 0,
 ): string {
   const isStill = options.motion === 'still'
   const isGust = !isStill && mood !== null && (ship === null || ship.elapsedMs < 20_000)
   const sailing = options.boat ? ship : null
 
   return (
-    '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">' +
+    `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="--t:${n1((nowMs / 1000) % 86_400)}s">` +
     style(key.sun, mood, isStill) +
     DEFS_OPEN +
     (options.grain ? GRAIN_TILE : '') +
@@ -944,7 +974,7 @@ export function sceneSvg(
     '<svg x="0" y="52%" width="100%" height="48%" viewBox="0 0 2400 480" preserveAspectRatio="xMidYMax slice">' +
     HORIZON_STILL +
     floating(key.stage) +
-    (sailing === null ? '' : boat(sailing)) +
+    (sailing === null ? '' : boat(sailing, isStill)) +
     '</svg>' +
     '<rect width="100%" height="100%" fill="url(#bleedl)"/>' +
     '<rect width="100%" height="100%" fill="url(#bleedr)"/>' +

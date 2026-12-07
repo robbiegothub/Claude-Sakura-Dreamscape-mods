@@ -6,9 +6,12 @@ import {
   challengeOf,
   elapsedOf,
   isClientId,
+  isLikeable,
   isSongMoved,
   isStepLit,
   lineOf,
+  parseContains,
+  uriOf,
   VOLUME_STEPS,
   MOOD_COUNT,
   moodOf,
@@ -44,6 +47,9 @@ const TRACK = {
     artists: [{ name: 'Aoi' }, { name: 'Sora' }],
   },
 }
+
+/** How many times the player was looked at, among the requests made. */
+const looks = (asked: readonly string[]) => asked.filter(url => url.includes('/me/player?')).length
 
 const json = (status: number, body: unknown) => ({
   value: { status, ok: status >= 200 && status < 300, headers: {}, text: body === null ? '' : JSON.stringify(body) },
@@ -158,13 +164,13 @@ test('a stored sign-in: refresh, look, and the band shows the song with controls
 
     expect(e.init?.headers?.authorization).toBe('Bearer access-1')
 
-    return json(200, TRACK)
+    return e.url.includes('/me/library/contains') ? json(200, [false]) : json(200, TRACK)
   })
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.advance(2_000)
 
-  expect(asked.length).toBe(2)
+  expect(looks(asked)).toBe(1)
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
@@ -177,9 +183,9 @@ test('a stored sign-in: refresh, look, and the band shows the song with controls
 
   // 140 s are left in the song, so the next look is in 15 s, not sooner.
   await clock.advance(14_000)
-  expect(asked.length).toBe(2)
+  expect(looks(asked)).toBe(1)
   await clock.advance(1_500)
-  expect(asked.length).toBe(3)
+  expect(looks(asked)).toBe(2)
 })
 
 test('a volume bar sets the volume, and the song joins the sakura strip', async ($, on) => {
@@ -198,6 +204,10 @@ test('a volume bar sets the volume, and the song joins the sakura strip', async 
       return json(200, { access_token: 'access-1', expires_in: 3600 })
     }
 
+    if (e.url.includes('/me/library/contains')) {
+      return json(200, [false])
+    }
+
     return e.url.includes('/volume') ? json(204, null) : json(200, TRACK)
   })
   // The sakura-hanami strip: up once it has readings.
@@ -211,7 +221,7 @@ test('a volume bar sets the volume, and the song joins the sakura strip', async 
   await clock.advance(2_000)
 
   let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(((await ui.findAll({ type: 'Button' })) ?? []).length).toBe(8) // pause, skip, mute, five bars
+  expect(((await ui.findAll({ type: 'Button' })) ?? []).length).toBe(9) // pause, skip, like, mute, five bars
   await ui.press({ key: 'vol-80' })
   expect(asked.includes('PUT https://api.spotify.com/v1/me/player/volume?volume_percent=80')).toBe(true)
   await ui.unmount()
@@ -274,4 +284,106 @@ test('signed out, the band offers /spotify-login', async ($, on) => {
     '♪ Spotify: /spotify-login to show what is playing',
   )
   await ui.unmount()
+})
+
+test('songs map to library URIs; local files cannot be liked', () => {
+  expect(uriOf(SONG)).toBe('spotify:track:x')
+  expect(uriOf({ ...SONG, kind: 'episode', id: 'e1' })).toBe('spotify:episode:e1')
+  expect(isLikeable({ ...SONG, id: '4uLU6hMCjMI75M1A2tKUQC' })).toBe(true)
+  expect(isLikeable({ ...SONG, id: 'spotify:local:Artist:Album:Song:180' })).toBe(false)
+  expect(parseContains('[true]')).toBe(true)
+  expect(parseContains('[false]')).toBe(false)
+  expect(parseContains('{"error":{}}')).toBe(undefined)
+})
+
+test('the heart likes the song and shows ♥', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.parse('2026-12-07T12:00:00Z') })
+  mock.store(on, {
+    clientId: '0123456789abcdef0123456789abcdef',
+    refresh: { scheme: 'dpapi', blob: 'abcdef' },
+  })
+  const asked: string[] = []
+  const toasts: string[] = []
+  const scope = 'user-read-playback-state user-modify-playback-state user-library-read user-library-modify'
+
+  on('command.register', () => ({ value: { command: 'spotify' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', (_, e) => {
+    toasts.push(String((e as { text?: unknown }).text))
+
+    return { value: undefined }
+  })
+  on('process.run', () => ({ value: { exitCode: 0, stdout: 'refresh-1', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('http.fetch', (_, e) => {
+    asked.push(`${e.init?.method ?? 'GET'} ${e.url}`)
+
+    if (e.url.endsWith('/api/token')) {
+      return json(200, { access_token: 'access-1', expires_in: 3600, scope })
+    }
+
+    if (e.url.includes('/me/library/contains')) {
+      return json(200, [false])
+    }
+
+    return e.url.includes('/me/library?') ? json(200, null) : json(200, TRACK)
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(2_000)
+
+  // Asked once whether the song is liked: not yet, so a hollow heart.
+  expect(asked.filter(url => url.includes('/me/library/contains')).length).toBe(1)
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'like' }))?.props.label).toBe('♡')
+  await ui.press({ key: 'like' })
+  await ui.unmount()
+
+  expect(asked.includes('PUT https://api.spotify.com/v1/me/library?uris=spotify%3Atrack%3A4uLU6hMCjMI75M1A2tKUQC')).toBe(true)
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /drifting by/ }))?.text).toBe('♪ drifting by: Hanami Dream — Aoi, Sora ♥')
+  expect((await ui.find({ type: 'Button', key: 'like' }))?.props.label).toBe('♥')
+  await ui.unmount()
+  expect(toasts.some(text => text.includes('Added to your Liked Songs'))).toBe(true)
+})
+
+test('a sign-in from before the like button asks for /spotify-login again, sending nothing', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.parse('2026-12-07T12:00:00Z') })
+  mock.store(on, {
+    clientId: '0123456789abcdef0123456789abcdef',
+    refresh: { scheme: 'dpapi', blob: 'abcdef' },
+  })
+  const asked: string[] = []
+  const toasts: string[] = []
+
+  on('command.register', () => ({ value: { command: 'spotify' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.toast', (_, e) => {
+    toasts.push(String((e as { text?: unknown }).text))
+
+    return { value: undefined }
+  })
+  on('process.run', () => ({ value: { exitCode: 0, stdout: 'refresh-1', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('http.fetch', (_, e) => {
+    asked.push(`${e.init?.method ?? 'GET'} ${e.url}`)
+
+    if (e.url.endsWith('/api/token')) {
+      // Spotify names the permissions on each token: no library ones here.
+      return json(200, { access_token: 'access-1', expires_in: 3600, scope: 'user-read-playback-state user-modify-playback-state' })
+    }
+
+    return e.url.includes('/me/library/contains')
+      ? json(403, { error: { status: 403, message: 'Insufficient client scope' } })
+      : json(200, TRACK)
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(2_000)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Button', key: 'like' }))?.props.label).toBe('♡')
+  await ui.press({ key: 'like' })
+  await ui.unmount()
+
+  expect(asked.some(url => url.startsWith('PUT') && url.includes('/me/library'))).toBe(false)
+  expect(toasts.some(text => text.includes('/spotify-login once more'))).toBe(true)
 })

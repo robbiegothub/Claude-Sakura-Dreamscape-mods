@@ -37,6 +37,8 @@ export type Playback = {
   canControl: boolean
   /** The active device's volume, 0 to 100, or absent when it can't be set there. */
   volume?: number
+  /** Whether the song is in your Liked Songs; absent while unknown. */
+  liked?: boolean
 }
 
 declare module 'claude-code' {

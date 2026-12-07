@@ -9,7 +9,7 @@ Two mods for [Claude Code](https://claude.com/claude-code) that turn the desktop
   - **the paper slip** on the branch takes the shape of the **model** you're using (haiku, sonnet, opus, fable).
 
   A strip above the prompt shows the same at a glance (hover it for exact numbers), and `/omikuji` draws a fortune slip with every figure.
-- **sakura-spotify**, optional: what's playing on Spotify, `♪ drifting by: title — artist`, in the same strip, with pause, skip and volume when you hover it. With sakura-hanami on, a paper boat carrying the song's title crosses the water over the length of the song, and each new song tints the light.
+- **sakura-spotify**, optional: what's playing on Spotify, `♪ drifting by: title — artist`, in the same strip, with pause, skip, volume and a ♡ to like the song when you hover it. With sakura-hanami on, a paper boat carrying the song's title crosses the water over the length of the song, and each new song tints the light.
 
 Each mod works on its own; turn either off in `/plugin` without touching the other.
 
@@ -46,7 +46,7 @@ Each person uses their own Spotify app, so nobody's keys are shared:
 
 Commands: `/spotify` shows the connection, `/spotify-logout` disconnects and deletes the stored sign-in.
 
-Pause, skip and volume need Spotify Premium; without it the band just shows the song. Some devices (many phones and speakers) refuse outside volume changes, and the volume bars then hide.
+Pause, skip and volume need Spotify Premium; without it the band just shows the song. The ♡ like button works on any account and adds the song to your Liked Songs (a ♥ shows after liked songs). Some devices (many phones and speakers) refuse outside volume changes, and the volume bars then hide.
 
 ## Privacy
 

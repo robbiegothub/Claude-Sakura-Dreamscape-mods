@@ -11,16 +11,20 @@ import {
   challengeOf,
   form,
   isClientId,
+  isLikeable,
   isSongMoved,
   isStepLit,
+  LIKE_SCOPE,
   lineOf,
   nextDelay,
+  parseContains,
   parseCallback,
   parseNowPlaying,
   parseTokens,
   randomToken,
   REDIRECT_URI,
   tokenError,
+  uriOf,
   VOLUME_GLYPHS,
   VOLUME_STEPS,
 } from './spotify'
@@ -83,12 +87,15 @@ async function setStatus(
   const last = await read($, playback)
   // The volume stays known while the song does; it goes with the device.
   const keep = status === 'offline' ? last.volume : volume
+  // Whether the song is liked stays while there is a song; `checkLiked` sets it.
+  const liked = status === 'playing' || status === 'paused' || status === 'offline' ? last.liked : undefined
 
   await setPlayback($, {
     status,
     canControl: last.canControl,
     ...(detail === undefined ? {} : { detail }),
     ...(keep === undefined ? {} : { volume: keep }),
+    ...(liked === undefined ? {} : { liked }),
   })
 }
 
@@ -181,6 +188,7 @@ async function accessToken($: EngineInterface): Promise<string | NoToken> {
       }
 
       access = { token: tokens.access, expiresAt: now + tokens.expiresIn * 1000 }
+      await keepScopes($, tokens.scope)
 
       if (tokens.refresh !== undefined && tokens.refresh !== token) {
         await keepRefresh($, tokens.refresh)
@@ -297,6 +305,7 @@ async function poll($: EngineInterface): Promise<number | null> {
   idleStreak = 0
   await setSong($, now.song)
   await setStatus($, now.kind, undefined, now.volume)
+  await checkLiked($, now.song, token)
 
   return nextDelay(now.kind === 'playing' ? { kind: 'playing', remainingMs: now.remainingMs } : { kind: 'paused' })
 }
@@ -412,6 +421,8 @@ async function finishSignIn($: EngineInterface, args: string): Promise<string> {
 
   await $.store.delete('pending')
   access = { token: tokens.access, expiresAt: now + tokens.expiresIn * 1000 }
+  await keepScopes($, tokens.scope)
+  likedFor = undefined
   const isSealedOnDisk = await keepRefresh($, tokens.refresh)
   await setPlayback($, { status: 'idle', canControl: (tokens.scope ?? '').includes('user-modify-playback-state') })
   idleStreak = 0
@@ -421,6 +432,122 @@ async function finishSignIn($: EngineInterface, args: string): Promise<string> {
   return isSealedOnDisk
     ? '♪ Connected to Spotify. The sign-in is kept encrypted for your Windows account; /spotify-logout removes it.'
     : '♪ Connected to Spotify for this session. The sign-in could not be encrypted here, so it is kept in memory only and you will sign in again next session.'
+}
+
+// ------------------------------------------------------------------- like
+
+/** The song whose liked state was last asked for, so each song asks once. */
+let likedFor: string | undefined
+
+/** Keeps the permissions Spotify says the sign-in holds (it says so on each token). */
+async function keepScopes($: EngineInterface, scope: string | undefined): Promise<void> {
+  if (scope !== undefined && (await $.store.get('scopes')) !== scope) {
+    await $.store.set('scopes', scope)
+  }
+}
+
+/** True or false where the sign-in's permissions are known, else undefined. */
+async function canLike($: EngineInterface): Promise<boolean | undefined> {
+  const scopes = await $.store.get('scopes')
+
+  return typeof scopes === 'string' ? scopes.split(' ').includes(LIKE_SCOPE) : undefined
+}
+
+const RELOGIN_TO_LIKE =
+  '♡ To like songs, run /spotify-login once more: it asks Spotify for permission to save to your library.'
+
+/** Asks Spotify once per song whether it is in your Liked Songs. */
+async function checkLiked($: EngineInterface, now: Song, token: string): Promise<void> {
+  if (likedFor === now.id) {
+    return
+  }
+
+  likedFor = now.id
+  const { liked: _was, ...rest } = await read($, playback)
+  await setPlayback($, rest)
+
+  if (!isLikeable(now)) {
+    return
+  }
+
+  try {
+    const res = await $.http.fetch(`${API}/me/library/contains?uris=${encodeURIComponent(uriOf(now))}`, {
+      headers: { authorization: `Bearer ${token}` },
+      timeoutMs: 10_000,
+    })
+    const liked = res.ok ? parseContains(res.text) : undefined
+
+    if (liked !== undefined && (await read($, song))?.id === now.id) {
+      await setPlayback($, { ...(await read($, playback)), liked })
+    }
+  } catch {
+    // Offline: the heart stays hollow until the next song asks again.
+    likedFor = undefined
+  }
+}
+
+/** Likes the song, or unlikes one already liked: shown at once, undone if Spotify refuses. */
+async function toggleLike($: EngineInterface): Promise<void> {
+  const now = await read($, song)
+
+  if (now === null || !isLikeable(now)) {
+    return
+  }
+
+  if ((await canLike($)) === false) {
+    $.ui.toast(RELOGIN_TO_LIKE, { timeoutMs: 8_000 })
+
+    return
+  }
+
+  const token = await accessToken($)
+
+  if (typeof token !== 'string') {
+    $.ui.toast('♪ Spotify is not connected right now.')
+
+    return
+  }
+
+  const before = await read($, playback)
+  const isLiked = before.liked === true
+  await setPlayback($, { ...before, liked: !isLiked })
+
+  let res
+
+  try {
+    res = await $.http.fetch(`${API}/me/library?uris=${encodeURIComponent(uriOf(now))}`, {
+      method: isLiked ? 'DELETE' : 'PUT',
+      headers: { authorization: `Bearer ${token}` },
+      body: '',
+      timeoutMs: 10_000,
+    })
+  } catch {
+    await setPlayback($, { ...(await read($, playback)), liked: isLiked })
+    $.ui.toast('♪ Spotify could not be reached.')
+
+    return
+  }
+
+  if (res.ok) {
+    $.ui.toast(isLiked ? '♡ Removed from your Liked Songs' : '♥ Added to your Liked Songs', { timeoutMs: 2_500 })
+
+    return
+  }
+
+  await setPlayback($, { ...(await read($, playback)), liked: isLiked })
+  const { message } = apiReason(res.text)
+
+  if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
+      access = undefined
+    }
+
+    $.ui.toast(res.status === 403 ? RELOGIN_TO_LIKE : '♪ Spotify: try again in a moment.', { timeoutMs: 8_000 })
+
+    return
+  }
+
+  $.ui.toast(`♪ Spotify: ${message ?? `HTTP ${res.status}`}`)
 }
 
 // --------------------------------------------------------------- controls
@@ -558,9 +685,12 @@ async function part(
   }
 
   const shown = pb.status === 'playing' ? 'playing' : pb.status === 'paused' ? 'paused' : 'offline'
-  const hasControls = pb.canControl && shown !== 'offline'
-  const volume = pb.volume
-  const words = lineOf(now, shown).slice(2)
+  const canPlay = pb.canControl && shown !== 'offline'
+  // Liking needs no Premium, so the heart shows even where playback controls can't.
+  const canHeart = shown !== 'offline' && isLikeable(now)
+  const hasControls = canPlay || canHeart
+  const volume = canPlay ? pb.volume : undefined
+  const words = `${lineOf(now, shown).slice(2)}${pb.liked === true ? ' ♥' : ''}`
 
   // The part grows to the row's end, so hovering anywhere right of the song
   // counts. The controls open on a line of their own just above the song: the
@@ -574,14 +704,22 @@ async function part(
         // drifting a little high while setting the volume keeps them open.
         <Box display="none" hover={{ display: 'flex' }} flexDirection="row" paddingTop="md">
           <Text dimColor>{' '.repeat(lead.length)}</Text>
-          <Button
-            key="toggle"
-            plain
-            label={shown === 'playing' ? '⏸' : '▶'}
-            onPress={() => control($, shown === 'playing' ? 'pause' : 'play')}
-          />
-          <Text> </Text>
-          <Button key="skip" plain label="⏭" onPress={() => control($, 'next')} />
+          {canPlay ? (
+            <Box flexDirection="row">
+              <Button
+                key="toggle"
+                plain
+                label={shown === 'playing' ? '⏸' : '▶'}
+                onPress={() => control($, shown === 'playing' ? 'pause' : 'play')}
+              />
+              <Text> </Text>
+              <Button key="skip" plain label="⏭" onPress={() => control($, 'next')} />
+              <Text> </Text>
+            </Box>
+          ) : null}
+          {canHeart ? (
+            <Button key="like" plain label={pb.liked === true ? '♥' : '♡'} onPress={() => toggleLike($)} />
+          ) : null}
           {volume === undefined ? null : (
             <Box flexDirection="row">
               <Text dimColor>{'  '}</Text>
@@ -741,6 +879,8 @@ export const register: Register = on => {
     stop()
     await forget($)
     await $.store.delete('pending')
+    await $.store.delete('scopes')
+    likedFor = undefined
     await setSong($, null)
     await setPlayback($, SIGNED_OUT)
 
@@ -759,6 +899,10 @@ export const register: Register = on => {
 
     if (now !== null) {
       lines.push(`song      ${now.title}${now.artist === '' ? '' : ` — ${now.artist}`} (${now.kind}, light tint ${now.mood})`)
+      const like = await canLike($)
+      lines.push(
+        `liked     ${pb.liked === undefined ? 'unknown' : pb.liked ? 'yes ♥' : 'no'}${like === false ? ' (run /spotify-login once more to allow liking)' : ''}`,
+      )
     }
 
     lines.push(

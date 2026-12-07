@@ -5,7 +5,11 @@ import type { Song } from '../types'
 // playback controls. Plain functions, so the tests can hold them.
 
 export const REDIRECT_URI = 'http://127.0.0.1:8763/callback'
-export const SCOPES = 'user-read-currently-playing user-read-playback-state user-modify-playback-state'
+export const SCOPES =
+  'user-read-currently-playing user-read-playback-state user-modify-playback-state user-library-read user-library-modify'
+
+/** The permission liking a song needs; a sign-in from before the like button lacks it. */
+export const LIKE_SCOPE = 'user-library-modify'
 export const ACCOUNTS = 'https://accounts.spotify.com'
 export const API = 'https://api.spotify.com/v1'
 
@@ -232,6 +236,27 @@ export function parseNowPlaying(status: number, text: string, now = 0): NowPlayi
     },
     remainingMs: Math.max(0, duration - progress),
     volume,
+  }
+}
+
+/** The song's Spotify URI, as the library endpoints (`/me/library`) take it. */
+export function uriOf(song: Song): string {
+  return song.id.startsWith('spotify:') ? song.id : `spotify:${song.kind}:${song.id}`
+}
+
+/** Whether the song can go in the library: a Spotify track or episode, not a local file. */
+export function isLikeable(song: Song): boolean {
+  return /^spotify:(track|episode):[0-9A-Za-z]+$/.test(uriOf(song))
+}
+
+/** What "is it saved" answered: `[true]` or `[false]`, else unknown. */
+export function parseContains(text: string): boolean | undefined {
+  try {
+    const body = JSON.parse(text) as unknown
+
+    return Array.isArray(body) && typeof body[0] === 'boolean' ? body[0] : undefined
+  } catch {
+    return undefined
   }
 }
 

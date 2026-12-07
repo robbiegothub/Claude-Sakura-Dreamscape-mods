@@ -1,6 +1,6 @@
 # sakura-spotify
 
-Shows what's playing on Spotify in a quiet band above the prompt (`♪ drifting by: track — artist`), with pause, skip and five volume bars when you hover it. With the `sakura-hanami` mod on, the song joins that mod's strip as one band, a paper boat carrying the title crosses the scene's water over the length of the song, and each new song tints the light and sends one slow gust of petals. Turn it off in `/plugin` without touching the theme.
+Shows what's playing on Spotify in a quiet band above the prompt (`♪ drifting by: track — artist`), with pause, skip, five volume bars and a ♡ like button when you hover it. With the `sakura-hanami` mod on, the song joins that mod's strip as one band, a paper boat carrying the title crosses the scene's water over the length of the song, and each new song tints the light and sends one slow gust of petals. Turn it off in `/plugin` without touching the theme.
 
 ## Setup (once)
 
@@ -19,4 +19,5 @@ Shows what's playing on Spotify in a quiet band above the prompt (`♪ drifting 
 
 - The refresh token is encrypted with Windows DPAPI for your account and kept in this mod's store under your Claude config folder, never in the mod's own folder. The access token is held in memory only.
 - It polls gently: every 15 s at most while a song plays (sooner only as a song ends), 30 s paused, 1–2 min when nothing plays, backing off to 5 min when offline, and as long as Spotify asks when it rate-limits.
+- The ♡ adds the song to your Liked Songs (no Premium needed); liked songs show a ♥. A sign-in made before the like button existed needs `/spotify-login` once more, to grant the library permission.
 - Pause, skip and volume need Spotify Premium. Without it, the buttons hide after the first try and the band just shows the song. Some devices (many phones and speakers) refuse outside volume changes; the bars then hide.

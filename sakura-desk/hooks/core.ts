@@ -53,7 +53,7 @@ export function applySettings(next: Settings): void {
  * first (it comes and goes with a reply), then a focus timer, then the
  * repository. A feature's piece goes by one of these ids.
  */
-export const PART_ORDER = ['activity', 'focus', 'git', 'ci'] as const
+export const PART_ORDER = ['activity', 'agents', 'focus', 'git', 'ci'] as const
 export type PartId = (typeof PART_ORDER)[number]
 
 /** Between two pieces of the glance. */

@@ -22,7 +22,8 @@ Answer `y` to add the marketplace, then press Enter for the user scope. From a s
 
 - **Git:** the branch, then `●` files changed, `↑` commits to push and `↓` to pull, each only when not zero. Read with `git status` when you send a prompt, when a reply ends, a few seconds after Claude edits files or runs a command, and once a minute.
 - **Pull request checks:** beside the branch, `✓` all passed, `◌` running, `✗2` failing, read with the GitHub CLI (`gh`, signed in) only while the branch has an open pull request, every 3 minutes, resting when gh can't answer. Nothing shows without gh or a pull request.
-- **What Claude is doing:** while a reply runs, the tool at work in plain words (`· editing scene.ts 24s`, `· reading 3 files`, `· a helper is working`, `· thinking`) and how long the reply has run. It clears when the reply ends. Subagents' work is left out.
+- **What Claude is doing:** while a reply runs, the tool at work in plain words (`· editing scene.ts 24s`, `· reading 3 files`, `· waiting on helpers`, `· thinking`) and how long the reply has run. It clears when the reply ends. Subagents' work is left out.
+- **Helpers at work:** `⚘ 3 helpers` while subagents run, background ones included (they can outlive the reply that started them), counted from the app's own list when one starts or ends. Part of the `activity` setting.
 - **Done chime:** a soft two-bell chime when a reply that took over a minute finishes, a little after the theme's own done bell, higher and quieter, so the two never sound doubled.
 - **Hover** the glance for the details: `main · 3 changed, 2 to push · PR #12: 1 check failing`, with buttons that put "commit these changes" or "fix the failing check" in the prompt box for you to send.
 

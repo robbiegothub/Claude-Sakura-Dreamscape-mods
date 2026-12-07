@@ -8,7 +8,8 @@ import { setPart, settingsNow } from './core'
 // at work in plain words, then how long the reply has taken
 // (`· editing scene.ts 24s`). A subagent's turns and tools carry its `agentId`
 // and are left out: while one works, the main loop's Agent call reads
-// "a helper is working". The piece is written at event time, and the time in
+// "waiting on helpers" (their count is its own piece, helpers.ts). The piece
+// is written at event time, and the time in
 // it on a timer at most every 5 seconds (10 past the first minute), never
 // while drawing. Gone when the reply completes.
 
@@ -204,9 +205,11 @@ export function isAgentTool(tool: string): boolean {
   return tool === 'Agent' || tool === 'Task'
 }
 
-/** How many helpers are working. */
+/** Helpers at work in this reply: their count is the glance's own piece (helpers.ts), so not here. */
 export function helpersLabel(count: number): string {
-  return count <= 1 ? 'a helper is working' : `${count} helpers are working`
+  void count
+
+  return 'waiting on helpers'
 }
 
 /** What a run of Read calls says: the file alone, then how many. */

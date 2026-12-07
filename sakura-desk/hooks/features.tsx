@@ -34,6 +34,7 @@ import { registerSnip, snip, snipSuggestions } from './snippets'
 import { notesDesk, notesSessionStart, registerNotes } from './notes'
 
 // [import: more]
+import { recountHelpers, registerHelpers } from './helpers'
 
 export function featuresRegister(on: On): void {
   void on
@@ -58,6 +59,7 @@ export function featuresRegister(on: On): void {
   registerNotes(on)
 
   // [register: more]
+  registerHelpers(on)
 }
 
 export async function featuresSessionStart($: EngineInterface): Promise<void> {
@@ -85,6 +87,7 @@ export async function featuresSessionStart($: EngineInterface): Promise<void> {
   await notesSessionStart($)
 
   // [session-start: more]
+  await recountHelpers($)
 }
 
 export async function featuresPromptSubmit($: EngineInterface, e: InputOf<'prompt.submit'>): Promise<void> {
@@ -130,6 +133,7 @@ export async function featuresTurnComplete($: EngineInterface, e: InputOf<'turn.
   chimeTurnComplete($, e)
 
   // [turn-complete: more]
+  await recountHelpers($)
 }
 
 export async function featuresToolStart($: EngineInterface, e: InputOf<'tool.call'>): Promise<void> {

@@ -82,7 +82,7 @@ test('each tool in plain words', () => {
   expect(toolLabel('Read', { file_path: '/work/core.ts' })).toBe('reading core.ts')
   expect(toolLabel('Grep', { pattern: 'x' })).toBe('searching')
   expect(toolLabel('Glob', { pattern: '*.ts' })).toBe('searching')
-  expect(toolLabel('Agent', { prompt: 'x' })).toBe('a helper is working')
+  expect(toolLabel('Agent', { prompt: 'x' })).toBe('waiting on helpers')
   expect(toolLabel('mcp__claude_ai_Gmail__create_draft', {})).toBe('using Gmail')
   expect(toolLabel('mcp__github__get_issue', {})).toBe('using github')
   expect(toolLabel('Bash', { command: 'x', description: 'Check that the worktree tip matches main and is clean' })).toBe(
@@ -161,15 +161,15 @@ test('reads in a row count up; helpers too', async ($, on) => {
     $.tool.call({ tool: 'Agent', prompt: 'two', description: 'two', subagent_type: 'Explore' }),
   ]
   await clock.settle()
-  expect(await glanceLine($)).toBe('· 2 helpers are working 2s')
+  expect(await glanceLine($)).toBe('· waiting on helpers 2s')
   release()
   await clock.settle()
-  expect(await glanceLine($)).toBe('· a helper is working 2s')
+  expect(await glanceLine($)).toBe('· waiting on helpers 2s')
 
   // On hover: what the reply has done so far, each run of steps once.
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const recent = await ui.find({ type: 'Text', text: /^this reply/ })
-  expect(recent?.text).toBe('this reply: reading 3 files · 2 helpers are working')
+  expect(recent?.text).toBe('this reply: reading 3 files · waiting on helpers')
   expect(recent?.props.dimColor).toBe(true)
   await ui.unmount()
 
@@ -192,9 +192,9 @@ test('a subagent’s turns and tools leave the piece alone', async ($, on) => {
   const helper = $.tool.call({ tool: 'Agent', prompt: 'p', description: 'd', subagent_type: 'Explore' })
   await clock.settle()
   await $.tool.call({ tool: 'Bash', command: 'ls', description: 'List files', agentId: 'a1' })
-  expect(await glanceLine($)).toBe('· a helper is working 3s')
+  expect(await glanceLine($)).toBe('· waiting on helpers 3s')
   await $.turn.complete({ answer: '', durationMs: 1_000, isAborted: false, turnId: 's2', reason: 'answer', agentId: 'a1' })
-  expect(await glanceLine($)).toBe('· a helper is working 3s')
+  expect(await glanceLine($)).toBe('· waiting on helpers 3s')
   release()
   await helper
   await complete($, 3_000)

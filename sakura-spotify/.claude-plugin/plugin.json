@@ -1,7 +1,33 @@
 {
   "name": "sakura-spotify",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "What's playing on Spotify, drifting by in a band above the prompt, with pause and skip on hover; tints the sakura-hanami scene's light for each song",
   "types": "./types/index.d.ts",
-  "network": { "hosts": ["accounts.spotify.com", "api.spotify.com"] }
+  "network": { "hosts": ["accounts.spotify.com", "api.spotify.com"] },
+  "userConfig": {
+    "band": {
+      "type": "boolean",
+      "title": "Now-playing band",
+      "description": "Show the song in a band above the prompt. Off, the mod still follows Spotify for the sakura scene's boat and tint, and /sp still works, but draws no band",
+      "default": true
+    },
+    "controls": {
+      "type": "boolean",
+      "title": "Hover controls",
+      "description": "Show pause, skip, like and volume above the song when you hover the band",
+      "default": true
+    },
+    "joinStrip": {
+      "type": "boolean",
+      "title": "Join the sakura strip",
+      "description": "With the sakura-hanami mod on, show the song in its strip as one band. Off, the song keeps a row of its own",
+      "default": true
+    },
+    "signInHint": {
+      "type": "boolean",
+      "title": "Sign-in hint",
+      "description": "While signed out, show the /spotify-login hint in the band. Off, nothing shows until you sign in",
+      "default": true
+    }
+  }
 }

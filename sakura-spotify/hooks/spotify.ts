@@ -374,3 +374,24 @@ export function parseQuick(args: string): QuickCommand {
 export function quickHelp(problem?: string): string {
   return `♪ ${problem === undefined ? '' : `${problem}. `}Try /sp next · pause · play · like · vol 0–100`
 }
+
+/** The mod's settings, from the `/plugin` config menu (plugin.json `userConfig`). */
+export type Settings = {
+  /** Draw the now-playing band; off, the mod still polls for the sakura scene. */
+  band: boolean
+  /** The pause, skip, like and volume row on hover. */
+  controls: boolean
+  /** Join the sakura-hanami strip's row; off, the song keeps a row of its own. */
+  joinStrip: boolean
+  /** The `/spotify-login` hint in the band while signed out. */
+  signInHint: boolean
+}
+
+export const DEFAULT_SETTINGS: Settings = { band: true, controls: true, joinStrip: true, signInHint: true }
+
+/** The settings from `register`'s options: each one a boolean, else its default. */
+export function settingsOf(options: Readonly<Record<string, unknown>> | undefined): Settings {
+  const pick = (key: keyof Settings) => (typeof options?.[key] === 'boolean' ? (options[key] as boolean) : DEFAULT_SETTINGS[key])
+
+  return { band: pick('band'), controls: pick('controls'), joinStrip: pick('joinStrip'), signInHint: pick('signInHint') }
+}

@@ -3,6 +3,8 @@ import type { EngineInterface, Register, RenderInput } from 'claude-code'
 
 import type { Playback, PlaybackStatus, Song } from '../types'
 
+import type { Settings } from './spotify'
+
 import {
   ACCOUNTS,
   API,
@@ -25,6 +27,7 @@ import {
   quickHelp,
   randomToken,
   REDIRECT_URI,
+  settingsOf,
   tokenError,
   uriOf,
   VOLUME_GLYPHS,
@@ -779,6 +782,7 @@ async function part(
   $: EngineInterface,
   e: RenderInput<'AbovePrompt'>,
   isJoined: boolean,
+  settings: Settings,
 ) {
   const pb = await read($, playback)
   const now = await read($, song)
@@ -795,6 +799,11 @@ async function part(
         </Text>
       </Box>
     )
+  }
+
+  // With the hint turned off, nothing shows until you sign in.
+  if (pb.status === 'signed-out' && !settings.signInHint) {
+    return null
   }
 
   if (pb.status === 'signed-out' || pb.status === 'problem') {
@@ -818,7 +827,7 @@ async function part(
   const canPlay = pb.canControl && shown !== 'offline'
   // Liking needs no Premium, so the heart shows even where playback controls can't.
   const canHeart = shown !== 'offline' && isLikeable(now)
-  const hasControls = canPlay || canHeart
+  const hasControls = settings.controls && (canPlay || canHeart)
   const volume = canPlay ? pb.volume : undefined
   const words = `${lineOf(now, shown).slice(2)}${pb.liked === true ? ' ♥' : ''}`
 
@@ -882,7 +891,9 @@ async function part(
 
 // ------------------------------------------------------------------ hooks
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  const settings = settingsOf(options)
+
   on('session.start', async ($, e, next) => {
     const started = await next(e)
 
@@ -943,25 +954,28 @@ export const register: Register = on => {
 
   // Its own row, until the song has joined the sakura-hanami strip: it steps
   // aside only once the join has drawn, so the song is never lost between them.
+  // With the band turned off it draws nothing, while polling goes on for the
+  // sakura scene's boat and tint.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.props.hasSurvey || (hasJoined && (await read($, sakuraReadings)) !== null)) {
+    if (!settings.band || e.props.hasSurvey || (hasJoined && (await read($, sakuraReadings)) !== null)) {
       return next(e)
     }
 
-    return (await part($, e, false)) ?? next(e)
+    return (await part($, e, false, settings)) ?? next(e)
   })
 
   // Joined to the sakura-hanami strip: whatever that row is, then the song.
-  // Both mods pass the row along, so it joins in either order.
+  // Both mods pass the row along, so it joins in either order. Turned off,
+  // the song never joins and keeps its own row.
   on('ui.render', { component: 'AbovePrompt', plugin: 'sakura-hanami' }, async ($, e, next) => {
     const beneath = await next(e)
 
-    // No strip up (no readings yet, or a survey): the song keeps its own row.
-    if (e.props.hasSurvey || (await read($, sakuraReadings)) === null) {
+    // Not joining, or no strip up (no readings yet, or a survey): the song keeps its own row.
+    if (!settings.band || !settings.joinStrip || e.props.hasSurvey || (await read($, sakuraReadings)) === null) {
       return beneath
     }
 
-    const joined = await part($, e, true)
+    const joined = await part($, e, true, settings)
 
     if (joined === null) {
       return beneath

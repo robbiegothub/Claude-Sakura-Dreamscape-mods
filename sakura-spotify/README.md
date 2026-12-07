@@ -23,6 +23,17 @@ Shows what's playing on Spotify in a quiet band above the prompt (`♪ drifting 
 
   It says so plainly when you're not signed in, nothing is playing, no Spotify device is active, or the control needs Premium.
 
+## Settings
+
+Change these from the config menu (`/config`, or the mod's entry in `/plugin`), with no code to edit; a change applies at once. Each is on by default, which is how the mod has always behaved.
+
+| Setting | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `band` | boolean | `true` | Show the now-playing band. Off, no band is drawn, but the mod still follows Spotify for the sakura scene's boat and tint, and `/sp` and `/spotify` still work. |
+| `controls` | boolean | `true` | Show pause, skip, ♡ and volume above the song when you hover the band. Off, the band shows the song alone. |
+| `joinStrip` | boolean | `true` | With `sakura-hanami` on, show the song in its strip as one band. Off, the song keeps a row of its own. |
+| `signInHint` | boolean | `true` | While signed out, show the `/spotify-login` hint in the band. Off, nothing shows until you sign in. |
+
 ## What it keeps, and where
 
 - The refresh token is kept in your system's own secret store, so you stay signed in across sessions:

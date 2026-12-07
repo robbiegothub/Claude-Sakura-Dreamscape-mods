@@ -21,6 +21,8 @@ import {
   parseNowPlaying,
   parseQuick,
   quickHelp,
+  DEFAULT_SETTINGS,
+  settingsOf,
 } from '../hooks/spotify'
 import { isTokenSafe, keychainAddLine, schemeFor } from '../hooks/vault'
 
@@ -746,3 +748,86 @@ test('/sp signed out', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect((await runCommand($, 'sp', 'next')).text).toBe('♪ Not signed in to Spotify: run /spotify-login first.')
 })
+
+// -------------------------------------------------------------- settings
+
+test('settings: the defaults are today’s behavior, and odd values fall back to them', () => {
+  expect(DEFAULT_SETTINGS).toEqual({ band: true, controls: true, joinStrip: true, signInHint: true })
+  expect(settingsOf({})).toEqual(DEFAULT_SETTINGS)
+  expect(settingsOf(undefined)).toEqual(DEFAULT_SETTINGS)
+  expect(settingsOf({ band: false, controls: 'no' })).toEqual({ ...DEFAULT_SETTINGS, band: false })
+})
+
+/** A signed-in session with a song playing, and the requests it made. */
+async function playingSession($: Parameters<TestBody>[0], on: Parameters<TestBody>[1]) {
+  const clock = mock.clock(on, { now: Date.parse('2026-12-07T12:00:00Z') })
+  mock.store(on, { clientId: CLIENT_ID, refresh: { scheme: 'dpapi', blob: 'abcdef' } })
+  const asked: string[] = []
+
+  on('command.register', () => ({ value: { command: 'spotify' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: 'fake-refresh', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('http.fetch', (_, e) => {
+    asked.push(e.url)
+
+    if (e.url.endsWith('/api/token')) {
+      return json(200, { access_token: 'fake-access', expires_in: 3600 })
+    }
+
+    return e.url.includes('/me/library/contains') ? json(200, [false]) : json(200, TRACK)
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(2_000)
+
+  return { asked }
+}
+
+test('settings: the defaults draw the band with its controls', { options: DEFAULT_SETTINGS }, async ($, on) => {
+  await playingSession($, on)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /drifting by/ }))?.text).toBe('♪ drifting by: Hanami Dream — Aoi, Sora')
+  expect(((await ui.findAll({ type: 'Button' })) ?? []).length).toBe(9)
+  await ui.unmount()
+})
+
+test('settings: band off draws nothing but still follows Spotify', { options: { band: false } }, async ($, on) => {
+  const { asked } = await playingSession($, on)
+
+  expect(looks(asked)).toBe(1)
+  expect((await runCommand($, 'spotify')).text?.includes('Hanami Dream')).toBe(true)
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await ui.find({ type: 'Text', text: /♪/ })).toBe(undefined)
+    await ui.unmount()
+  }
+})
+
+test('settings: controls off keeps the song, without the hover row', { options: { controls: false } }, async ($, on) => {
+  await playingSession($, on)
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect((await ui.find({ type: 'Text', text: /drifting by/ }))?.text).toBe('♪ drifting by: Hanami Dream — Aoi, Sora')
+    expect(await ui.find({ type: 'Button' })).toBe(undefined)
+    await ui.unmount()
+  }
+})
+
+test('settings: sign-in hint off shows nothing while signed out', { options: { signInHint: false } }, async ($, on) => {
+  mock.clock(on, { now: 0 })
+  mock.store(on, {})
+  on('command.register', () => ({ value: { command: 'spotify' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /spotify-login/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+// joinStrip is read by the hook on sakura-hanami's own row, which the kit does
+// not draw (it runs this mod alone), so that join is checked in a session; its
+// value and default are checked above with the others.

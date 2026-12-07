@@ -22,6 +22,7 @@ import { SETTINGS_VERBS, spSettings } from './settings-words'
 // [import: queue]
 
 // [import: seek]
+import { prevPiece, seekLine, spPrev, spSeek } from './seek'
 
 // [import: soundtrack]
 
@@ -99,6 +100,12 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
     // [sp: queue]
 
     // [sp: seek]
+    case 'prev':
+    case 'back':
+    case 'previous':
+      return spPrev($, verb, words)
+    case 'seek':
+      return spSeek($, words)
 
     // [sp: soundtrack]
 
@@ -139,6 +146,10 @@ export function isFeatureVerb(verb: string): boolean {
     // [verbs: queue]
 
     // [verbs: seek]
+    'prev',
+    'back',
+    'previous',
+    'seek',
 
     // [verbs: soundtrack]
 
@@ -167,6 +178,8 @@ export function featuresSpUsages(): string[] {
     // [usage: queue]
 
     // [usage: seek]
+    'prev',
+    'seek m:ss',
 
     // [usage: soundtrack]
 
@@ -192,6 +205,7 @@ export async function featuresBand($: EngineInterface, slot: BandSlot, ctx: Band
 
   if (slot === 'controls-start') {
     // [controls-start: seek]
+    drawn.push(await prevPiece($, ctx))
     // [controls-start: more]
   }
 
@@ -205,6 +219,7 @@ export async function featuresBand($: EngineInterface, slot: BandSlot, ctx: Band
     // [hover-line: queue]
 
     // [hover-line: seek]
+    drawn.push(await seekLine($, ctx))
 
     // [hover-line: more]
   }

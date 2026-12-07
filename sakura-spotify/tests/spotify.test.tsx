@@ -182,7 +182,7 @@ test('a volume bar sets the volume, and the song joins the sakura strip', async 
   await clock.advance(2_000)
 
   let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(((await ui.findAll({ type: 'Button' })) ?? []).length).toBe(9) // pause, skip, like, mute, five bars
+  expect(((await ui.findAll({ type: 'Button' })) ?? []).length).toBe(30) // previous, pause, skip, like, mute, five bars, twenty seek cells
   await ui.press({ key: 'vol-80' })
   expect(asked.includes('PUT https://api.spotify.com/v1/me/player/volume?volume_percent=80')).toBe(true)
   await ui.unmount()
@@ -644,7 +644,7 @@ test('settings: the defaults draw the band with its controls', { options: DEFAUL
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ type: 'Text', text: /drifting by/ }))?.text).toBe('♪ drifting by: Hanami Dream — Aoi, Sora')
-  expect(((await ui.findAll({ type: 'Button' })) ?? []).length).toBe(9)
+  expect(((await ui.findAll({ type: 'Button' })) ?? []).length).toBe(30)
   await ui.unmount()
 })
 

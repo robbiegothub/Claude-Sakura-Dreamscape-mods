@@ -132,7 +132,7 @@ export async function quickSession(
 }
 
 /** A signed-in session with a song playing, and the requests it made. */
-export async function playingSession($: Engine, on: On) {
+export async function playingSession($: Engine, on: On, player: unknown = TRACK) {
   const clock = mock.clock(on, { now: Date.parse('2026-12-07T12:00:00Z') })
   mock.store(on, { clientId: CLIENT_ID, refresh: { scheme: 'dpapi', blob: 'abcdef' } })
   const asked: string[] = []
@@ -147,7 +147,7 @@ export async function playingSession($: Engine, on: On) {
       return json(200, { access_token: 'fake-access', expires_in: 3600 })
     }
 
-    return e.url.includes('/me/library/contains') ? json(200, [false]) : json(200, TRACK)
+    return e.url.includes('/me/library/contains') ? json(200, [false]) : json(200, player)
   })
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

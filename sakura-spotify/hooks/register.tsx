@@ -270,18 +270,20 @@ async function part($: EngineInterface, e: RenderInput<'AbovePrompt'>, isJoined:
   const hasControls = settings.controls && (canPlay || canHeart || before.length + after.length + lines.length > 0)
 
   // The part grows to the row's end, so hovering anywhere right of the song
-  // counts. The controls open on a line of their own just above the song: the
+  // counts, and shrinks to what the row has left (minWidth 0): a long title is
+  // cut short with … rather than widening the part past the window's edge,
+  // which carried the hover rows above it out of sight. The controls open on a line of their own just above the song: the
   // desktop draws each Button natively, wider than the cells the band lays it
   // out in, so beside the song they would run off the edge. Above it, the song
   // stays under the pointer as the band grows upward.
   return (
-    <Box key="spotify" flexDirection="column" flexGrow={1}>
+    <Box key="spotify" flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
       {hasControls ? (
         // Padding above the controls widens the hover area upward, so a pointer
         // drifting a little high while setting the volume keeps them open.
         <Box display="none" hover={{ display: 'flex' }} flexDirection="column" paddingTop="md">
           {lines}
-          <Box key="controls" flexDirection="row">
+          <Box key="controls" flexDirection="row" minWidth={0}>
             <Text dimColor>{' '.repeat(lead.length)}</Text>
             {before}
             {canPlay ? (
@@ -430,7 +432,7 @@ export const register: Register = (on, options) => {
     const { Box } = $.ui.resolve(e)
 
     return (
-      <Box key="spotify-join" flexDirection="row" flexGrow={1} alignItems="flex-end">
+      <Box key="spotify-join" flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0} alignItems="flex-end">
         {beneath}
         {joined}
       </Box>

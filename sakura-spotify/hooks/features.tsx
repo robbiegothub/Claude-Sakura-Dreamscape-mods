@@ -17,6 +17,7 @@ import { checkLiked } from './like'
 // - featuresBand: its pieces for the band's hover controls (see BandSlot in core.ts)
 
 // [import: settings]
+import { SETTINGS_VERBS, spSettings } from './settings-words'
 
 // [import: queue]
 
@@ -88,6 +89,12 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
 
   switch (verb) {
     // [sp: settings]
+    case 'band':
+    case 'controls':
+    case 'join':
+    case 'hint':
+    case 'settings':
+      return spSettings($, verb, words)
 
     // [sp: queue]
 
@@ -117,6 +124,7 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
 export function featuresSpSignedOut(verb: string): boolean {
   const words: string[] = [
     // [signed-out: settings]
+    ...SETTINGS_VERBS,
   ]
 
   return words.includes(verb)
@@ -126,6 +134,7 @@ export function featuresSpSignedOut(verb: string): boolean {
 export function isFeatureVerb(verb: string): boolean {
   const words: string[] = [
     // [verbs: settings]
+    ...SETTINGS_VERBS,
 
     // [verbs: queue]
 
@@ -153,6 +162,7 @@ export function isFeatureVerb(verb: string): boolean {
 export function featuresSpUsages(): string[] {
   return [
     // [usage: settings]
+    'settings',
 
     // [usage: queue]
 

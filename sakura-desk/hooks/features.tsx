@@ -24,6 +24,7 @@ import type { InputOf, On } from './core'
 // [import: focus]
 
 // [import: snippets]
+import { registerSnip, snip, snipSuggestions } from './snippets'
 
 // [import: notes]
 
@@ -39,6 +40,13 @@ export function featuresRegister(on: On): void {
   // [register: focus]
 
   // [register: snippets]
+  on('command.run', { command: 'snip' }, async ($, e) => ({ text: await snip($, e.args), isTextDisplayOnly: true }))
+  on('prompt.autocomplete', { text: /^\/snip\s/i }, async ($, e, next) => {
+    const mine = await snipSuggestions($, e)
+    const below = await next(e)
+
+    return { suggestions: [...below.suggestions, ...mine] }
+  })
 
   // [register: notes]
 
@@ -55,6 +63,7 @@ export async function featuresSessionStart($: EngineInterface): Promise<void> {
   // [session-start: focus]
 
   // [session-start: snippets]
+  await registerSnip($)
 
   // [session-start: notes]
 

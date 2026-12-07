@@ -3,7 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On, SessionRateLimit } from 'claude-code'
 
 import { parseSakura } from '../hooks/command'
-import { MORNING_TOAST, stepWindow } from '../hooks/greetings'
+import { BLESSINGS, blessingOf, dayOf, dayToast, headlineOf, MORNING_TOAST, stepWindow } from '../hooks/greetings'
 
 const T0 = Date.parse('2026-12-07T10:00:00Z')
 const MINUTE = 60_000
@@ -25,8 +25,8 @@ type Held = { value: unknown; version: number }
  * way sessions share it. `rival`, when set, is another session writing first:
  * it runs once, just before the mod's next conditional write.
  */
-function world(on: On, entries: Record<string, unknown> = {}) {
-  const clock = mock.clock(on, { now: T0 })
+function world(on: On, entries: Record<string, unknown> = {}, now = T0) {
+  const clock = mock.clock(on, { now })
   const store = new Map<string, Held>(Object.entries(entries).map(([key, value]) => [key, { value, version: 1 }]))
   const shown: string[] = []
   const w = {
@@ -37,6 +37,8 @@ function world(on: On, entries: Record<string, unknown> = {}) {
     rival: undefined as (() => void) | undefined,
     /** The new-morning toasts shown so far. */
     mornings: () => shown.filter(text => text === MORNING_TOAST).length,
+    /** The day's omikuji toasts shown so far. */
+    omikujis: () => shown.filter(text => text.startsWith('🌸 Today’s omikuji')),
     /** Writes `value` under `key` as another session would. */
     write(key: string, value: unknown) {
       store.set(key, { value, version: (store.get(key)?.version ?? 0) + 1 })
@@ -86,8 +88,8 @@ function world(on: On, entries: Record<string, unknown> = {}) {
   return w
 }
 
-function start($: Engine) {
-  return $.session.start({ cwd: '/garden', surface: 'desktop', isInteractive: true })
+function start($: Engine, isInteractive = true) {
+  return $.session.start({ cwd: '/garden', surface: isInteractive ? 'desktop' : null, isInteractive })
 }
 
 function measure($: Engine, rateLimits: SessionRateLimit[]) {
@@ -193,6 +195,8 @@ test('with greetings off, a reset passes quietly', { options: { greetings: false
   await w.clock.advance(31 * MINUTE)
   await measure($, fiveHour(1, T0 + 5 * HOUR + 30 * MINUTE))
   expect(w.mornings()).toBe(0)
+  expect(w.omikujis()).toEqual([])
+  expect(w.store.has('omikuji-day')).toBe(false)
   // The window is still kept, so turning greetings on later greets no old reset.
   expect(w.store.get('five-hour-window')?.value).toEqual({ resetsAt: iso(T0 + 5 * HOUR + 30 * MINUTE), peak: 1 })
 })
@@ -223,4 +227,73 @@ test('/sakura greetings off turns the greetings off at once', async ($, on) => {
 
   await w.clock.advance(31 * MINUTE)
   expect(w.mornings()).toBe(0)
+
+  // The next day's first session offers no omikuji either.
+  const shownBefore = w.omikujis().length
+  await w.clock.advance(DAY)
+  await start($)
+  expect(w.omikujis().length).toBe(shownBefore)
+})
+
+// --------------------------------------------------------- the day's omikuji
+
+// Local times: the day turns at local midnight, wherever the tests run.
+const MORNING = new Date(2026, 11, 7, 8, 30).getTime()
+const DAY = 24 * HOUR
+
+test('the day is the local calendar day, and keeps one blessing', () => {
+  expect(dayOf(new Date(2026, 11, 7, 0, 0).getTime())).toBe('2026-12-07')
+  expect(dayOf(new Date(2026, 11, 7, 23, 59).getTime())).toBe('2026-12-07')
+  expect(dayOf(new Date(2026, 11, 8, 0, 1).getTime())).toBe('2026-12-08')
+  expect(blessingOf('2026-12-07')).toEqual(blessingOf('2026-12-07'))
+
+  // Over a month the days draw more than one blessing, every one from the list.
+  const month = Array.from({ length: 31 }, (_, i) => blessingOf(`2026-12-${String(i + 1).padStart(2, '0')}`))
+  expect(new Set(month.map(one => one.saying)).size > 3).toBe(true)
+  expect(month.every(one => BLESSINGS.includes(one))).toBe(true)
+  expect(dayToast(BLESSINGS[1]!)).toBe(
+    '🌸 Today’s omikuji: 中吉 middle blessing. A steady breeze: an even pace carries the work far. /omikuji shows the whole slip.',
+  )
+})
+
+test('the day’s omikuji shows at its first session, once, and again the next day', async ($, on) => {
+  const w = world(on, {}, MORNING)
+  w.limits = fiveHour(10, MORNING + 2 * HOUR)
+  await start($)
+  const today = dayToast(blessingOf(dayOf(MORNING)))
+  expect(w.omikujis()).toEqual([today])
+
+  // The slip names the same blessing.
+  const slip = await $.command.run({ command: 'omikuji', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
+  expect(slip.text).toContain(`today     ${headlineOf(blessingOf(dayOf(MORNING)))}`)
+
+  // A reload, and a session opened late that evening: nothing more.
+  await start($)
+  await w.clock.set(new Date(2026, 11, 7, 23, 30).getTime())
+  await start($)
+  expect(w.omikujis()).toEqual([today])
+
+  // The next morning, a new day's slip.
+  const tomorrow = new Date(2026, 11, 8, 7, 45).getTime()
+  await w.clock.set(tomorrow)
+  await start($)
+  expect(w.omikujis()).toEqual([today, dayToast(blessingOf(dayOf(tomorrow)))])
+})
+
+test('of two sessions opened the same morning, only one offers the omikuji', async ($, on) => {
+  const w = world(on, { 'omikuji-day': '2026-12-06' }, MORNING)
+
+  // Another session claims today just before this one writes.
+  w.rival = () => w.write('omikuji-day', dayOf(MORNING))
+  await start($)
+  expect(w.omikujis()).toEqual([])
+  expect(w.store.get('omikuji-day')?.value).toBe(dayOf(MORNING))
+})
+
+test('a run with nobody at the prompt keeps the omikuji for a session someone reads', async ($, on) => {
+  const w = world(on, {}, MORNING)
+  await start($, false)
+  expect(w.omikujis()).toEqual([])
+  await start($)
+  expect(w.omikujis().length).toBe(1)
 })

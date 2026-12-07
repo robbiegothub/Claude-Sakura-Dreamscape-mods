@@ -4,7 +4,7 @@ import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit }
 import type { Limit, Preview, Readings, SceneKey, SceneSong, Stage } from '../types'
 
 import { parseSakura, sakuraHelp } from './command'
-import { watchMorning } from './greetings'
+import { blessingOf, dayOf, greetDay, headlineOf, watchMorning } from './greetings'
 
 import {
   detailsOf,
@@ -349,7 +349,7 @@ async function statusOf($: EngineInterface, settings: Settings): Promise<string>
     `motion    ${settings.motion}${settings.motion === 'gentle' ? ' (/sakura still for a calmer scene)' : ' (/sakura gentle to let it drift again)'}`,
     `scene     grain ${onOff(settings.grain)} · bokeh ${onOff(settings.bokeh)} · boat ${onOff(settings.boat)} · strip ${onOff(settings.strip)}`,
     `sound     ${soundStatus}`,
-    `greetings ${onOff(settings.greetings)}${settings.greetings ? ' (🌅 a new morning when the 5-hour limit resets)' : ' (/sakura greetings on for a word when the 5-hour limit resets)'}`,
+    `greetings ${onOff(settings.greetings)}${settings.greetings ? ' (🌅 a new morning when the 5-hour limit resets · 🌸 the day’s omikuji at its first session)' : ' (/sakura greetings on for the new morning and the day’s omikuji)'}`,
     `branch    ${branch}${shown === null ? '' : ` (previewing ${STAGE_NAMES[shown.stage]} for ${left} more min; /sakura preview off ends it)`}`,
     '',
     sakuraHelp().split('\n').slice(1).join('\n'),
@@ -402,6 +402,12 @@ export const register: Register = (on, options) => {
       immediate: true,
     })
     await refresh($, settings).catch(error => logError($, error))
+
+    // The day's omikuji, at the first session of the local day; not for a
+    // `-p` run or the SDK, where nobody reads it.
+    if (settings.greetings && e.isInteractive) {
+      await greetDay($).catch(error => logError($, error))
+    }
 
     return started
   })
@@ -583,7 +589,7 @@ export const register: Register = (on, options) => {
       }
     }
 
-    lines.push('', `fortune   ${FORTUNES[stage]}`)
+    lines.push('', `today     ${headlineOf(blessingOf(dayOf(now)))}`, `fortune   ${FORTUNES[stage]}`)
 
     return { text: lines.join('\n'), isTextDisplayOnly: true }
   })

@@ -44,7 +44,7 @@
     "greetings": {
       "type": "boolean",
       "title": "Greetings",
-      "description": "A calm toast when the 5-hour limit resets: a new morning",
+      "description": "A calm toast when the 5-hour limit resets (a new morning), and the day's omikuji at the first session of the day",
       "default": true
     }
   }

@@ -2,10 +2,10 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Limit } from '../types'
 
-// The greetings: a calm toast when the 5-hour limit resets (a new morning).
-// What they remember lives in `$.store`, which sessions share and a reload
-// keeps, and each is claimed there with `ifVersion`, so one session alone
-// greets, once.
+// The greetings: a calm toast when the 5-hour limit resets (a new morning),
+// and the day's omikuji at the first session of the day. What they remember
+// lives in `$.store`, which sessions share and a reload keeps, and each is
+// claimed there with `ifVersion`, so one session alone greets, once.
 
 /** Used this far (percent), a window's reset is worth a greeting. */
 export const MEANINGFUL = 30
@@ -98,4 +98,76 @@ export async function watchMorning(
   }
 
   return kept !== undefined && kept.peak >= MEANINGFUL ? kept.resetsAt : undefined
+}
+
+// ------------------------------------------------------------ the day's omikuji
+
+/** The store key of the last local day whose omikuji was offered, as `YYYY-MM-DD`. */
+const DAY_KEY = 'omikuji-day'
+
+/** A fortune slip's blessing: its grade, in kanji and in English, and its saying. */
+export type Blessing = { grade: string; meaning: string; saying: string }
+
+/** The day's blessings, one drawn for each local day. Gentle ones only: no 凶 at this shrine. */
+export const BLESSINGS: readonly Blessing[] = [
+  { grade: '大吉', meaning: 'great blessing', saying: 'Full bloom on every branch: begin the thing you have been saving.' },
+  { grade: '中吉', meaning: 'middle blessing', saying: 'A steady breeze: an even pace carries the work far.' },
+  { grade: '小吉', meaning: 'small blessing', saying: 'Small buds open by noon: small changes land cleanly today.' },
+  { grade: '吉', meaning: 'blessing', saying: 'Clear water under the bridge: read twice, then write once.' },
+  { grade: '半吉', meaning: 'half blessing', saying: 'Half the lanterns lit is light enough to find the path.' },
+  { grade: '末吉', meaning: 'future blessing', saying: 'Buds now, blossoms later: be patient with the slow test.' },
+  { grade: '末小吉', meaning: 'small future blessing', saying: 'A quiet morning: the answer comes after tea.' },
+  { grade: '吉', meaning: 'blessing', saying: 'Lanterns on the river: let finished work drift off, and travel light.' },
+]
+
+/**
+ * The local day `now` falls on, as `YYYY-MM-DD`: the calendar of the time
+ * zone the hooks run in (`Date`'s local fields; `$` names no zone of its own).
+ */
+export function dayOf(now: number): string {
+  const date = new Date(now)
+  const two = (n: number): string => String(n).padStart(2, '0')
+
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
+}
+
+/** The blessing drawn for a day: the same all day, in every session. */
+export function blessingOf(day: string): Blessing {
+  // FNV-1a over the date's characters.
+  let hash = 0x811c9dc5
+
+  for (let i = 0; i < day.length; i++) {
+    hash = Math.imul(hash ^ day.charCodeAt(i), 0x01000193) >>> 0
+  }
+
+  return BLESSINGS[hash % BLESSINGS.length]!
+}
+
+/** The blessing's headline, as the slip and the toast both give it. */
+export function headlineOf(blessing: Blessing): string {
+  return `${blessing.grade} ${blessing.meaning}. ${blessing.saying}`
+}
+
+export function dayToast(blessing: Blessing): string {
+  return `🌸 Today’s omikuji: ${headlineOf(blessing)} /omikuji shows the whole slip.`
+}
+
+/**
+ * At a session's start, offers the day's omikuji once per local day: the
+ * session whose write claims the day in the store (`ifVersion`) shows it, so
+ * a reload, or a second session that morning, does not.
+ */
+export async function greetDay($: EngineInterface): Promise<void> {
+  const day = dayOf(await $.clock.now())
+  const held = await $.store.get(DAY_KEY, { isVersioned: true })
+
+  if (held.value === day) {
+    return
+  }
+
+  const { isSet } = await $.store.set(DAY_KEY, day, { ifVersion: held.version })
+
+  if (isSet) {
+    $.ui.toast(dayToast(blessingOf(day)), { timeoutMs: 8_000 })
+  }
 }

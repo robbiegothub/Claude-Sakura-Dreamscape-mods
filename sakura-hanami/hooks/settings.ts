@@ -17,6 +17,8 @@ export type Settings = {
   strip: boolean
   /** The look's quiet breeze, wind chimes and cues, once the speaker in the title bar is on. */
   sound: boolean
+  /** A toast when the 5-hour limit resets, and the day's omikuji at its first session. */
+  greetings: boolean
 }
 
 export const DEFAULTS: Settings = {
@@ -26,6 +28,7 @@ export const DEFAULTS: Settings = {
   motion: 'gentle',
   strip: true,
   sound: true,
+  greetings: true,
 }
 
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback)
@@ -41,5 +44,6 @@ export function settingsOf(options: PluginOptions | undefined): Settings {
     motion: o.motion === 'still' ? 'still' : 'gentle',
     strip: flag(o.strip, DEFAULTS.strip),
     sound: flag(o.sound, DEFAULTS.sound),
+    greetings: flag(o.greetings, DEFAULTS.greetings),
   }
 }

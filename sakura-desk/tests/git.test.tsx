@@ -1,14 +1,61 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { GIT_EVERY_MS, gitGlance, gitHoverText, parsePorcelain, TOOL_SETTLE_MS } from '../hooks/git'
-import type { GitStatus } from '../hooks/git'
+import {
+  checksGlance,
+  checksText,
+  CI_EVERY_MS,
+  CI_GAP_MS,
+  COMMIT_REQUEST,
+  GIT_EVERY_MS,
+  gitGlance,
+  gitHoverText,
+  parseChecks,
+  parsePorcelain,
+  TOOL_SETTLE_MS,
+} from '../hooks/git'
+import type { GitStatus, PrChecks } from '../hooks/git'
 
 import type { Engine, On } from './kit'
 import { BAND, NOW, runCommand, startSession } from './kit'
 
 // The git glance: `git status` read at session start, on each prompt, at a
 // turn's end, a few seconds after a tool that may change files, and once a
-// minute, shown as `⎇ main ●3 ↑2`. The commands are answered here.
+// minute, shown as `⎇ main ●3 ↑2`; beside it the open pull request's checks,
+// from `gh pr view`. The commands are answered here.
+
+/** gh's answer on a branch with no pull request. */
+const NO_PR = { exitCode: 1, stderr: 'no pull requests found for branch "main"' }
+
+type Check = { name: string; status?: string; conclusion?: string; startedAt?: string; workflowName?: string }
+
+/** `gh pr view --json number,state,statusCheckRollup` of a made-up pull request. */
+function prJson(checks: (Check | { context: string; state: string })[], state = 'OPEN', number = 12): string {
+  return JSON.stringify({
+    number,
+    state,
+    statusCheckRollup: checks.map(check =>
+      'context' in check
+        ? { __typename: 'StatusContext', ...check }
+        : { __typename: 'CheckRun', workflowName: 'CI', startedAt: '2026-12-07T11:00:00Z', status: 'COMPLETED', conclusion: '', ...check },
+    ),
+  })
+}
+
+const PASSING: Check[] = [
+  { name: 'build', conclusion: 'SUCCESS' },
+  { name: 'unit tests', conclusion: 'SUCCESS' },
+  { name: 'docs', conclusion: 'SKIPPED' },
+]
+const RUNNING: Check[] = [
+  { name: 'build', conclusion: 'SUCCESS' },
+  { name: 'unit tests', status: 'IN_PROGRESS' },
+  { name: 'e2e', status: 'QUEUED' },
+]
+const FAILING: Check[] = [
+  { name: 'build', conclusion: 'SUCCESS' },
+  { name: 'lint', conclusion: 'FAILURE' },
+  { name: 'unit tests', status: 'IN_PROGRESS' },
+]
 
 const SURFACES = ['terminal', 'desktop'] as const
 
@@ -61,11 +108,17 @@ function mockRun(on: On, answers: Answers) {
   return {
     calls,
     git: () => calls.filter(call => call.argv[0] === 'git').length,
+    gh: () => calls.filter(call => call.argv[0] === 'gh').length,
   }
 }
 
 /** A session in a made-up project folder, its clock held, its commands answered. */
 async function start($: Engine, on: On, answers: Answers) {
+  // gh, unless the test says otherwise: signed in, no pull request for the branch.
+  if (!('gh' in answers)) {
+    answers.gh = NO_PR
+  }
+
   const clock = mock.clock(on, { now: NOW })
   const run = mockRun(on, answers)
   on('session.cwd', () => ({ value: '/work/demo' }))
@@ -260,10 +313,226 @@ test('/desk git tells the whole status in a few lines, read afresh', async ($, o
 
   answers.git = { exitCode: 0, stdout: porcelain({ head: 'feature/petals', upstream: 'origin/feature/petals', ab: [1, 2], lines: CHANGED }) }
   expect((await runCommand($, 'desk', 'git')).text).toBe(
-    ['🌸 git · feature/petals → origin/feature/petals', '   3 files changed · 1 commit to push · 2 commits to pull'].join('\n'),
+    ['🌸 git · feature/petals → origin/feature/petals', '   3 files changed · 1 commit to push · 2 commits to pull', '   no open pull request'].join('\n'),
   )
   expect(run.git()).toBe(2)
 
   answers.git = { exitCode: 0, stdout: porcelain({ head: 'spike' }) }
-  expect((await runCommand($, 'desk', 'git')).text).toBe(['🌸 git · spike · no upstream', '   nothing changed'].join('\n'))
+  expect((await runCommand($, 'desk', 'git')).text).toBe(['🌸 git · spike · no upstream', '   nothing changed', '   no open pull request'].join('\n'))
+})
+
+// ------------------------------------------------------------------- checks
+
+const CLEAN_MAIN = porcelain({ upstream: 'origin/main', ab: [0, 0] })
+
+test('the checks answer: passed, running, failing, a rerun, a closed or unreadable answer', () => {
+  const passing = parseChecks(prJson(PASSING))
+  expect(passing).toEqual({ number: 12, passed: 3, running: 0, failed: [] })
+  expect(passing === null ? '' : checksGlance(passing)).toBe('✓')
+
+  const running = parseChecks(prJson([...RUNNING, { context: 'deploy/preview', state: 'PENDING' }]))
+  expect(running).toEqual({ number: 12, passed: 1, running: 3, failed: [] })
+  expect(running === null ? '' : checksGlance(running)).toBe('◌')
+
+  const failing = parseChecks(prJson([...FAILING, { name: 'e2e', conclusion: 'TIMED_OUT' }, { context: 'ci/legacy', state: 'ERROR' }]))
+  expect(failing).toEqual({ number: 12, passed: 1, running: 1, failed: ['lint', 'e2e', 'ci/legacy'] })
+  expect(failing === null ? '' : checksGlance(failing)).toBe('✗3')
+
+  // A check run again counts once, as its latest run.
+  const rerun = parseChecks(
+    prJson([
+      { name: 'lint', conclusion: 'FAILURE', startedAt: '2026-12-07T10:00:00Z' },
+      { name: 'lint', conclusion: 'SUCCESS', startedAt: '2026-12-07T11:30:00Z' },
+    ]),
+  )
+  expect(rerun).toEqual({ number: 12, passed: 1, running: 0, failed: [] })
+
+  expect(parseChecks(prJson(PASSING, 'MERGED'))).toBe(null)
+  expect(parseChecks(prJson(PASSING, 'CLOSED'))).toBe(null)
+  expect(parseChecks('not json')).toBe(null)
+
+  const none: PrChecks = { number: 7, passed: 0, running: 0, failed: [] }
+  expect(parseChecks(prJson([], 'OPEN', 7))).toEqual(none)
+  expect(checksGlance(none)).toBe('')
+  expect(checksText(none)).toBe('PR #7: no checks')
+  expect(checksText({ number: 7, passed: 1, running: 0, failed: [] })).toBe('PR #7: its check passed')
+  expect(checksText({ number: 7, passed: 4, running: 0, failed: [] })).toBe('PR #7: all 4 checks passed')
+  expect(checksText({ number: 7, passed: 1, running: 2, failed: [] })).toBe('PR #7: 2 checks running')
+  expect(checksText({ number: 7, passed: 1, running: 2, failed: ['lint'] })).toBe('PR #7: 1 check failing')
+})
+
+test('an open pull request’s checks show beside the branch, from gh in the session folder', async ($, on) => {
+  const { run } = await start($, on, { git: { exitCode: 0, stdout: CLEAN_MAIN }, gh: { exitCode: 0, stdout: prJson(PASSING) } })
+
+  expect(run.calls.find(call => call.argv[0] === 'gh')).toEqual({
+    argv: ['gh', 'pr', 'view', '--json', 'number,state,statusCheckRollup'],
+    cwd: '/work/demo',
+  })
+  expect(run.gh()).toBe(1)
+
+  for (const surface of SURFACES) {
+    expect((await glanceOn($, surface))?.text).toBe('⎇ main  ✓')
+  }
+})
+
+test('while a pull request is open its checks are read every three minutes', async ($, on) => {
+  const answers: Answers = { git: { exitCode: 0, stdout: CLEAN_MAIN }, gh: { exitCode: 0, stdout: prJson(RUNNING) } }
+  const { clock, run } = await start($, on, answers)
+  expect((await glanceOn($, 'terminal'))?.text).toBe('⎇ main  ◌')
+
+  answers.gh = { exitCode: 0, stdout: prJson(FAILING) }
+  await clock.advance(CI_EVERY_MS - 1_000)
+  expect(run.gh()).toBe(1)
+  await clock.advance(1_000)
+  expect(run.gh()).toBe(2)
+  expect((await glanceOn($, 'desktop'))?.text).toBe('⎇ main  ✗1')
+
+  // Merged: the mark goes, and the reads stop.
+  answers.gh = { exitCode: 0, stdout: prJson(PASSING, 'MERGED') }
+  await clock.advance(CI_EVERY_MS)
+  expect(run.gh()).toBe(3)
+  expect((await glanceOn($, 'desktop'))?.text).toBe('⎇ main')
+  await clock.advance(CI_EVERY_MS * 3)
+  expect(run.gh()).toBe(3)
+})
+
+test('with no pull request nothing shows, and only a turn’s end asks again, not too often', async ($, on) => {
+  const answers: Answers = { git: { exitCode: 0, stdout: CLEAN_MAIN } }
+  const { clock, run } = await start($, on, answers)
+  expect(run.gh()).toBe(1)
+  expect((await glanceOn($, 'terminal'))?.text).toBe('⎇ main')
+
+  await clock.advance(CI_EVERY_MS * 2)
+  expect(run.gh()).toBe(1)
+
+  answers.gh = { exitCode: 0, stdout: prJson(PASSING) }
+  await $.turn.complete({ answer: '', durationMs: 10, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  expect(run.gh()).toBe(2)
+  expect((await glanceOn($, 'terminal'))?.text).toBe('⎇ main  ✓')
+
+  // Another turn's end right after: the last read stands.
+  await clock.advance(CI_GAP_MS / 2)
+  await $.turn.complete({ answer: '', durationMs: 10, isAborted: false, turnId: 't2', reason: 'answer' })
+  await clock.settle()
+  expect(run.gh()).toBe(2)
+})
+
+test('a new branch asks for its pull request at once', async ($, on) => {
+  const answers: Answers = { git: { exitCode: 0, stdout: CLEAN_MAIN } }
+  const { clock, run } = await start($, on, answers)
+  expect(run.gh()).toBe(1)
+
+  answers.git = { exitCode: 0, stdout: porcelain({ head: 'feature/petals', upstream: 'origin/feature/petals', ab: [0, 0] }) }
+  answers.gh = { exitCode: 0, stdout: prJson(FAILING, 'OPEN', 31) }
+  await $.prompt.submit({ text: 'what next', wait: true, origin: { kind: 'composer' } })
+  await clock.settle()
+  expect(run.gh()).toBe(2)
+  expect((await glanceOn($, 'terminal'))?.text).toBe('⎇ feature/petals  ✗1')
+})
+
+test('without gh, or signed out, nothing shows, nothing is said, and gh rests', async ($, on) => {
+  const answers: Answers = { git: { exitCode: 0, stdout: CLEAN_MAIN }, gh: 'missing' }
+  const { clock, run } = await start($, on, answers)
+  expect(run.gh()).toBe(1)
+  expect((await glanceOn($, 'terminal'))?.text).toBe('⎇ main')
+
+  // Resting: a turn's end past the gap asks nothing.
+  await clock.advance(CI_GAP_MS * 2)
+  await $.turn.complete({ answer: '', durationMs: 10, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  expect(run.gh()).toBe(1)
+
+  // Rested: asked again; signed out now, so a longer rest.
+  answers.gh = { exitCode: 4, stderr: 'To get started with GitHub CLI, please run:  gh auth login' }
+  await clock.advance(CI_EVERY_MS)
+  await $.turn.complete({ answer: '', durationMs: 10, isAborted: false, turnId: 't2', reason: 'answer' })
+  await clock.settle()
+  expect(run.gh()).toBe(2)
+  expect((await glanceOn($, 'desktop'))?.text).toBe('⎇ main')
+
+  await clock.advance(CI_EVERY_MS + 1_000)
+  await $.turn.complete({ answer: '', durationMs: 10, isAborted: false, turnId: 't3', reason: 'answer' })
+  await clock.settle()
+  expect(run.gh()).toBe(2)
+
+  expect((await runCommand($, 'desk', 'git')).text).toBe(
+    ['🌸 git · main → origin/main', '   nothing changed', '   checks: gh isn’t installed or signed in, or GitHub can’t be reached'].join('\n'),
+  )
+})
+
+test('outside a repository, or on a detached head, gh is never asked', async ($, on) => {
+  const answers: Answers = { git: { exitCode: 128, stderr: 'fatal: not a git repository' }, gh: { exitCode: 0, stdout: prJson(PASSING) } }
+  const { clock, run } = await start($, on, answers)
+  expect(run.gh()).toBe(0)
+
+  answers.git = { exitCode: 0, stdout: porcelain({ head: '(detached)' }) }
+  await clock.advance(GIT_EVERY_MS)
+  await $.turn.complete({ answer: '', durationMs: 10, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.settle()
+  expect(run.gh()).toBe(0)
+  expect((await glanceOn($, 'terminal'))?.text).toBe('⎇ (1f3a9c2)')
+})
+
+test('with ci off, gh is never asked and only the branch shows', { options: { ci: false } }, async ($, on) => {
+  const { clock, run } = await start($, on, { git: { exitCode: 0, stdout: CLEAN_MAIN }, gh: { exitCode: 0, stdout: prJson(FAILING) } })
+
+  await $.turn.complete({ answer: '', durationMs: 10, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.advance(CI_EVERY_MS * 2)
+  expect(run.gh()).toBe(0)
+  expect((await glanceOn($, 'terminal'))?.text).toBe('⎇ main')
+  expect((await runCommand($, 'desk', 'git')).text).toBe(['🌸 git · main → origin/main', '   nothing changed'].join('\n'))
+})
+
+test('with git off and ci on, the checks still show, alone', { options: { git: false } }, async ($, on) => {
+  const { run } = await start($, on, { git: { exitCode: 0, stdout: CLEAN_MAIN }, gh: { exitCode: 0, stdout: prJson(PASSING) } })
+
+  expect(run.git()).toBe(0)
+  expect(run.gh()).toBe(1)
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /✓/ }))?.text).toBe('✓')
+  expect((await ui.find({ type: 'Text', text: /PR #12/ }))?.text).toBe('PR #12: all 3 checks passed')
+  await ui.unmount()
+})
+
+test('hovering tells the checks too, with a button that asks to fix the failing one', async ($, on) => {
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+
+    return { isFilled: true }
+  })
+  await start($, on, {
+    git: { exitCode: 0, stdout: porcelain({ upstream: 'origin/main', ab: [2, 0], lines: CHANGED }) },
+    gh: { exitCode: 0, stdout: prJson(FAILING) },
+  })
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect((await ui.find({ type: 'Text', text: /PR #12/ }))?.text).toBe('main · 3 changed, 2 to push · PR #12: 1 check failing')
+    expect((await ui.find({ type: 'Text', text: /⎇/ }))?.text).toBe('⎇ main ●3 ↑2  ✗1')
+    await ui.press({ key: 'fix-checks' })
+    await ui.press({ key: 'commit' })
+    await ui.unmount()
+  }
+
+  expect(filled).toEqual(['Fix the failing check on PR #12: lint.', COMMIT_REQUEST, 'Fix the failing check on PR #12: lint.', COMMIT_REQUEST])
+})
+
+test('/desk git names the pull request and each failing check', async ($, on) => {
+  await start($, on, {
+    git: { exitCode: 0, stdout: porcelain({ upstream: 'origin/main', ab: [0, 0], lines: CHANGED.slice(0, 1) }) },
+    gh: { exitCode: 0, stdout: prJson([...FAILING, { name: 'e2e', conclusion: 'FAILURE' }]) },
+  })
+
+  expect((await runCommand($, 'desk', 'git')).text).toBe(
+    ['🌸 git · main → origin/main', '   1 file changed', '   PR #12 · checks: 2 failing, 1 running, 1 passed', '   failing: lint, e2e'].join('\n'),
+  )
+})
+
+test('the hover line reads the same with git and checks together', () => {
+  expect(gitHoverText({ isRepo: true, status: { ...clean, changed: 3, ahead: 2 }, pr: { number: 12, passed: 3, running: 0, failed: ['lint'] } })).toBe(
+    'main · 3 changed, 2 to push · PR #12: 1 check failing',
+  )
+  expect(gitHoverText({ isRepo: false, status: null, pr: { number: 12, passed: 0, running: 2, failed: [] } })).toBe('PR #12: 2 checks running')
 })

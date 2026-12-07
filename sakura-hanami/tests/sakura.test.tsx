@@ -399,3 +399,56 @@ test('a build that refuses sound, then style, still gets the look', async ($, on
   const looks = await startSession($, on, look => look.sound !== undefined || look.style !== undefined)
   expect(looks).toEqual([{ ...LOOK, sound: SOUND }, LOOK, PLAIN_LOOK])
 })
+
+// ------------------------------------------------------------- compact button
+
+const NEARLY_BARE: Readings = { ...READINGS, tokens: 171_000, percent: 86, fill: 0.95 }
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`on ${surface}, the strip offers 🧹 compact only when nearly bare, and it runs /compact`, async ($, on) => {
+    let last: Readings = READINGS
+    const runs: { command: string; args: string; origin: unknown }[] = []
+
+    on('state.get', (_, e) =>
+      e.plugin === 'sakura-hanami' && e.key === 'readings'
+        ? { value: { value: { shape: 'readings-1', value: last }, version: 1 } }
+        : { value: { value: undefined, version: 0 } },
+    )
+    on('clock.now', () => ({ value: NOW }))
+    // Beneath the mod, where the engine's own /compact would run.
+    on('command.run', { command: 'compact' }, (_, e) => {
+      runs.push({ command: e.command, args: e.args, origin: e.origin })
+
+      return { text: 'Compacted' }
+    })
+    on('ui.render', { component: 'AbovePrompt', plugin: 'sakura-hanami' }, ($, e) => {
+      const { Text } = $.ui.resolve(e)
+
+      return <Text> │ ♪ drifting by: Hanami Dream</Text>
+    })
+
+    // Full bloom: no button.
+    const bloom = await $.ui.mount({ ...BAND, surface })
+    expect(await bloom.find({ key: 'compact' })).toBeUndefined()
+    await bloom.unmount()
+
+    // Nearly bare: the button, between the sill and what joins the row.
+    last = NEARLY_BARE
+    const bare = await $.ui.mount({ ...BAND, surface })
+    const button = await bare.find({ type: 'Button', key: 'compact' })
+    expect(button?.props.label).toBe('🧹 compact')
+    const row = await bare.find({ key: 'engawa' })
+    const parts = (row?.children ?? []).map(child => {
+      const { type, props } = child as { type: string; props?: { key?: string } }
+
+      return props?.key ?? type
+    })
+    expect(parts).toEqual(['sill', 'broom', 'Text'])
+    expect((await bare.find({ type: 'Text', text: /drifting by/ }))?.text).toBe(' │ ♪ drifting by: Hanami Dream')
+
+    expect(runs).toEqual([])
+    await bare.press({ key: 'compact' })
+    expect(runs).toEqual([{ command: 'compact', args: '', origin: { kind: 'plugin', name: 'sakura-hanami' } }])
+    await bare.unmount()
+  })
+}

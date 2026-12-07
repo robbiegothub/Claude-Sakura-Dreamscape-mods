@@ -77,6 +77,7 @@ async function compactionPoint($: EngineInterface, model: string, window: number
 
 async function refresh(
   $: EngineInterface,
+  settings: Settings,
   measured?: { context: SessionContextUsage; rateLimits: readonly SessionRateLimit[] },
 ): Promise<void> {
   const usage = measured ?? (await $.session.usage())
@@ -116,7 +117,11 @@ async function refresh(
 
   if (key.stage === 5 && !hasPetalToast) {
     hasPetalToast = true
-    $.ui.toast('🌸 Petals are falling fast: compaction is near.')
+    $.ui.toast(
+      settings.strip
+        ? '🌸 Petals are falling fast: compaction is near. Press 🧹 compact on the strip to tidy up now.'
+        : '🌸 Petals are falling fast: compaction is near. /compact tidies up now.',
+    )
   }
 
   if ((fiveHour?.percent ?? 0) >= 90 && !hasSunsetToast) {
@@ -175,6 +180,20 @@ function logError($: EngineInterface, error: unknown): void {
   $.ui.log(`sakura-hanami: ${String(error)}`)
 }
 
+/**
+ * The strip's 🧹 button: `/compact`, run as if typed, through
+ * `$.command.run`. The engine queues it until the session is idle, so a press
+ * mid-turn compacts once the turn ends.
+ */
+async function compactNow($: EngineInterface): Promise<void> {
+  try {
+    await $.command.run({ command: 'compact' })
+  } catch (error) {
+    logError($, error)
+    $.ui.toast('🧹 Could not compact from the strip; type /compact instead.')
+  }
+}
+
 export const register: Register = (on, options) => {
   // From the `/plugin` config menu; a change there loads the module again.
   const settings = settingsOf(options)
@@ -193,14 +212,14 @@ export const register: Register = (on, options) => {
       name: 'omikuji',
       description: 'Draw a fortune slip with the exact context, model and usage figures',
     })
-    await refresh($).catch(error => logError($, error))
+    await refresh($, settings).catch(error => logError($, error))
 
     return started
   })
 
   // Pushed after each turn, and when a usage window moves a whole point.
   on('session.measure', async ($, e, next) => {
-    await refresh($, e).catch(error => logError($, error))
+    await refresh($, settings, e).catch(error => logError($, error))
 
     return next(e)
   })
@@ -211,7 +230,7 @@ export const register: Register = (on, options) => {
     const last = await read($, readings)
 
     if (last !== null && last.model !== model) {
-      await refresh($).catch(error => logError($, error))
+      await refresh($, settings).catch(error => logError($, error))
     }
 
     return next(e)
@@ -221,7 +240,7 @@ export const register: Register = (on, options) => {
   on('session.compact', async ($, e, next) => {
     const done = await next(e)
     hasPetalToast = false
-    await refresh($).catch(error => logError($, error))
+    await refresh($, settings).catch(error => logError($, error))
 
     return done
   })
@@ -257,8 +276,10 @@ export const register: Register = (on, options) => {
       return next(e)
     }
 
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Button, Text } = $.ui.resolve(e)
     const now = await $.clock.now()
+    // Nearly bare, close to auto-compaction: one press compacts now.
+    const isNearlyBare = stageOf(last.fill) === 5
     // What the hooks beneath add to this row: the sakura-spotify song, when
     // that mod joins it. Its own keyed Box keeps its hover apart from the sill's.
     const joined = await next(e)
@@ -276,13 +297,18 @@ export const register: Register = (on, options) => {
             </Text>
           </Box>
         </Box>
+        {isNearlyBare ? (
+          <Box key="broom" marginLeft={2}>
+            <Button key="compact" label="🧹 compact" dimColor onPress={() => compactNow($)} />
+          </Box>
+        ) : null}
         {joined}
       </Box>
     )
   })
 
   on('command.run', { command: 'omikuji' }, async $ => {
-    await refresh($).catch(() => undefined)
+    await refresh($, settings).catch(() => undefined)
     const last = await read($, readings)
     const now = await $.clock.now()
 

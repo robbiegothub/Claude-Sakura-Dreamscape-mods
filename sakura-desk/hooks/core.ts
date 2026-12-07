@@ -67,19 +67,31 @@ const glance = atom({ plugin: 'sakura-desk', key: 'glance' } as const, null, { s
  */
 export async function setPart($: EngineInterface, id: PartId, text: string | null): Promise<void> {
   const last = await read($, glance)
-  const parts = { ...(last?.parts ?? {}) }
 
-  if ((parts[id] ?? '') === (text ?? '')) {
+  if ((last?.parts[id] ?? '') === (text ?? '')) {
     return
   }
 
+  // The change is made inside update, on the value as it stands when written:
+  // update retries on a version miss, so two features writing at once both land.
+  await update($, glance, now => withPart(now?.parts, id, text))
+}
+
+/** The glance with one piece set (or taken away); null when no piece is left. */
+export function withPart(
+  parts: Readonly<Record<string, string>> | undefined,
+  id: PartId,
+  text: string | null,
+): { parts: Record<string, string> } | null {
+  const next = { ...(parts ?? {}) }
+
   if (text === null || text === '') {
-    delete parts[id]
+    delete next[id]
   } else {
-    parts[id] = text
+    next[id] = text
   }
 
-  await update($, glance, () => (Object.keys(parts).length === 0 ? null : { parts }))
+  return Object.keys(next).length === 0 ? null : { parts: next }
 }
 
 /** The glance's words as the strip draws them: the pieces in order, apart. */

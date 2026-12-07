@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { DEFAULTS, glanceText, PART_GAP, settingsOf } from '../hooks/core'
+import { DEFAULTS, glanceText, PART_GAP, settingsOf, withPart } from '../hooks/core'
 import { featuresDeskUsages } from '../hooks/features'
 import { deskHelp } from '../hooks/register'
 import { parseSettingWords, settingsList } from '../hooks/settings-words'
@@ -52,4 +52,11 @@ test('with no pieces, the desk draws nothing of its own', async ($, on) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect(await ui.find({ type: 'Box', key: 'desk' })).toBe(undefined)
   await ui.unmount()
+})
+
+test('setting one piece keeps the others, and the last piece gone leaves no glance', () => {
+  expect(withPart({ git: '⎇ main' }, 'focus', '◷ 18m')).toEqual({ parts: { git: '⎇ main', focus: '◷ 18m' } })
+  expect(withPart({ git: '⎇ main', focus: '◷ 18m' }, 'focus', null)).toEqual({ parts: { git: '⎇ main' } })
+  expect(withPart({ git: '⎇ main' }, 'git', '')).toBe(null)
+  expect(withPart(undefined, 'activity', '· thinking')).toEqual({ parts: { activity: '· thinking' } })
 })

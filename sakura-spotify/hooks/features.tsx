@@ -25,6 +25,7 @@ import { checkLiked } from './like'
 // [import: soundtrack]
 
 // [import: devices]
+import { devicePiece, deviceWords, noteDevice } from './devices'
 
 // [import: panel-view]
 
@@ -69,6 +70,7 @@ export async function featuresOnPlayer($: EngineInterface, look: PlayerLook): Pr
   // [player: soundtrack]
 
   // [player: devices]
+  await noteDevice($, look)
 
   // [player: panel-view]
 
@@ -94,6 +96,9 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
     // [sp: soundtrack]
 
     // [sp: devices]
+    case 'device':
+    case 'devices':
+      return deviceWords($, words)
 
     // [sp: panel-view]
 
@@ -129,6 +134,8 @@ export function isFeatureVerb(verb: string): boolean {
     // [verbs: soundtrack]
 
     // [verbs: devices]
+    'device',
+    'devices',
 
     // [verbs: panel-view]
 
@@ -154,6 +161,7 @@ export function featuresSpUsages(): string[] {
     // [usage: soundtrack]
 
     // [usage: devices]
+    'device [name]',
 
     // [usage: panel-view]
 
@@ -179,6 +187,7 @@ export async function featuresBand($: EngineInterface, slot: BandSlot, ctx: Band
 
   if (slot === 'controls-end') {
     // [controls-end: devices]
+    drawn.push(await devicePiece($, ctx))
     // [controls-end: more]
   }
 

@@ -64,6 +64,13 @@ export type UpNext = {
   at: number
 }
 
+/** A Spotify device, as the band names where it plays. */
+export type Device = {
+  name: string
+  /** Spotify's kind, lowercased: `computer`, `smartphone`, `speaker`, ... */
+  type: string
+}
+
 /** A song from "recently played", with when it finished. */
 export type Played = Track & {
   /** When it was played, ms since the epoch. */
@@ -85,6 +92,8 @@ declare module 'claude-code' {
       // Features add their state below, each on its own line by its marker.
 
       // [state: devices]
+      /** The device playing now; null for none or unknown. */
+      device: Shaped<Device | null>
 
       // [state: soundtrack]
 

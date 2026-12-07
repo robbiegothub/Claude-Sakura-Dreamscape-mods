@@ -7,7 +7,7 @@ import type { Settings } from './settings'
 // options change there; the terminal can use either.
 
 /** The on/off settings `/sakura <name> on|off` changes. */
-export const SWITCHES = ['grain', 'bokeh', 'boat', 'strip', 'sound'] as const
+export const SWITCHES = ['grain', 'bokeh', 'boat', 'strip', 'sound', 'greetings'] as const
 
 export type Switch = (typeof SWITCHES)[number]
 

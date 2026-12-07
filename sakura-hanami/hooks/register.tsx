@@ -1,9 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
-import type { Preview, Readings, SceneKey, SceneSong, Stage } from '../types'
+import type { Limit, Preview, Readings, SceneKey, SceneSong, Stage } from '../types'
 
 import { parseSakura, sakuraHelp } from './command'
+import { blessingOf, dayOf, greetDay, headlineOf, watchMorning } from './greetings'
 
 import {
   detailsOf,
@@ -20,7 +21,7 @@ import {
 import { LOOK, PLAIN_LOOK, problems, SCENE, SOUND_LOOK } from './palette'
 import { GLIDE_MS, sceneAlt, sceneSvg } from './scene'
 import type { Boat } from './scene'
-import { settingsOf } from './settings'
+import { DEFAULTS, settingsOf } from './settings'
 import type { Settings } from './settings'
 
 const PLUGIN = 'sakura-hanami'
@@ -58,6 +59,11 @@ const FORTUNES = [
 let compactAt: { model: string; tokens: number } | undefined
 let hasPetalToast = false
 let hasSunsetToast = false
+// The settings as they stand now, for a timer's callback (register's own,
+// changed by `/sakura` as well).
+let current: Settings = DEFAULTS
+// The clock's look at the 5-hour limit when it resets: at what reset time.
+let dawn: { resetsAt: string; timer: { cancel: () => void } } | undefined
 
 async function compactionPoint($: EngineInterface, model: string, window: number): Promise<number> {
   if (compactAt?.model === model) {
@@ -116,7 +122,11 @@ async function refresh(
     next.week = week
   }
 
+  // The session's own last reading, kept through a reload: none at a
+  // session's first look, which greets no reset that came before it.
+  const before = await read($, readings)
   await update($, readings, () => next)
+  await greetMorning($, fiveHour, before !== null, settings).catch(error => logError($, error))
 
   const key = sceneOf(next)
   // A `/sakura preview` shows its stage on the branch for a few minutes; the
@@ -147,6 +157,42 @@ async function refresh(
   if ((fiveHour?.percent ?? 0) < 50) {
     hasSunsetToast = false
   }
+}
+
+/**
+ * Keeps the 5-hour window in the store and greets its reset (see
+ * `watchMorning`), and has the clock look again when the window resets, so a
+ * quiet session greets the morning too.
+ */
+async function greetMorning(
+  $: EngineInterface,
+  fiveHour: Limit | undefined,
+  witnessed: boolean,
+  settings: Settings,
+): Promise<void> {
+  const resetsAt = await watchMorning($, fiveHour, witnessed, settings.greetings)
+
+  if (resetsAt === dawn?.resetsAt) {
+    return
+  }
+
+  dawn?.timer.cancel()
+  dawn = undefined
+  const wait = resetsAt === undefined ? Number.NaN : Date.parse(resetsAt) - (await $.clock.now())
+
+  if (resetsAt !== undefined && wait > 0) {
+    // A second past the reset, so the window has surely passed.
+    const timer = $.clock.after(wait + 1_000, () => {
+      void atDawn($)
+    })
+    dawn = { resetsAt, timer }
+  }
+}
+
+/** The clock's look when the window resets: the session was there to see it. */
+async function atDawn($: EngineInterface): Promise<void> {
+  dawn = undefined
+  await watchMorning($, undefined, true, current.greetings).catch(error => logError($, error))
 }
 
 /** The paper boat for a song: its words, and where the song stands now. */
@@ -303,6 +349,7 @@ async function statusOf($: EngineInterface, settings: Settings): Promise<string>
     `motion    ${settings.motion}${settings.motion === 'gentle' ? ' (/sakura still for a calmer scene)' : ' (/sakura gentle to let it drift again)'}`,
     `scene     grain ${onOff(settings.grain)} · bokeh ${onOff(settings.bokeh)} · boat ${onOff(settings.boat)} · strip ${onOff(settings.strip)}`,
     `sound     ${soundStatus}`,
+    `greetings ${onOff(settings.greetings)}${settings.greetings ? ' (🌅 a new morning when the 5-hour limit resets · 🌸 the day’s omikuji at its first session)' : ' (/sakura greetings on for the new morning and the day’s omikuji)'}`,
     `branch    ${branch}${shown === null ? '' : ` (previewing ${STAGE_NAMES[shown.stage]} for ${left} more min; /sakura preview off ends it)`}`,
     '',
     sakuraHelp().split('\n').slice(1).join('\n'),
@@ -332,6 +379,7 @@ export const register: Register = (on, options) => {
   // `/sakura` changes them too, here at once as well as in the settings, in
   // case this app doesn't load the module again for the change.
   let settings = settingsOf(options)
+  current = settings
 
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -350,10 +398,16 @@ export const register: Register = (on, options) => {
     await $.command.register({
       name: 'sakura',
       description: 'Show or change the dreamscape’s settings (still, gentle, sound, grain…), or preview a bloom stage',
-      argumentHint: '[still | gentle | grain|bokeh|boat|strip|sound on|off | preview bare|off]',
+      argumentHint: '[still | gentle | grain|bokeh|boat|strip|sound|greetings on|off | preview bare|off]',
       immediate: true,
     })
     await refresh($, settings).catch(error => logError($, error))
+
+    // The day's omikuji, at the first session of the local day; not for a
+    // `-p` run or the SDK, where nobody reads it.
+    if (settings.greetings && e.isInteractive) {
+      await greetDay($).catch(error => logError($, error))
+    }
 
     return started
   })
@@ -479,6 +533,7 @@ export const register: Register = (on, options) => {
 
         // Applied here too, at once, should the app not load the module again.
         settings = { ...settings, [asked.field]: asked.value }
+        current = settings
 
         if (asked.field === 'sound') {
           await setLook($, settings)
@@ -534,7 +589,7 @@ export const register: Register = (on, options) => {
       }
     }
 
-    lines.push('', `fortune   ${FORTUNES[stage]}`)
+    lines.push('', `today     ${headlineOf(blessingOf(dayOf(now)))}`, `fortune   ${FORTUNES[stage]}`)
 
     return { text: lines.join('\n'), isTextDisplayOnly: true }
   })

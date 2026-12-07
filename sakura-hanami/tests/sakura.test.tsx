@@ -217,7 +217,7 @@ test('every scene stays under the size limit with every setting', () => {
 test('the settings default to today’s look', () => {
   expect(settingsOf({})).toEqual(DEFAULTS)
   expect(settingsOf({ motion: 'restless', grain: 'yes' })).toEqual(DEFAULTS)
-  expect(DEFAULTS).toEqual({ grain: true, bokeh: true, boat: true, motion: 'gentle', strip: true, sound: true })
+  expect(DEFAULTS).toEqual({ grain: true, bokeh: true, boat: true, motion: 'gentle', strip: true, sound: true, greetings: true })
 
   for (const stage of [0, 3, 5] as const) {
     const key = { stage, sun: 2, lanterns: 4, form: 'haiku' } as const

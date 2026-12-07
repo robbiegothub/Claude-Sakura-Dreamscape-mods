@@ -1,0 +1,54 @@
+# Claude Sakura Dreamscape mods
+
+Two mods for [Claude Code](https://claude.com/claude-code) that turn the desktop app's Code tab into a soft, pastel dream of hanami, cherry-blossom viewing:
+
+- **sakura-hanami**, the dreamscape: a hazy dawn sky, hills and a ferris wheel fading into mist, still water and slow drifting petals. The scene quietly shows how your session is going:
+  - **the sakura branch** blooms with your **context window** (buds → full bloom → petals falling → nearly bare as auto-compaction nears),
+  - **the sun** (the moon in dark mode) rises and sets with your **5-hour usage limit**,
+  - **seven festival lanterns** go out one by one as you use your **weekly limit**,
+  - **the paper slip** on the branch takes the shape of the **model** you're using (haiku, sonnet, opus, fable).
+
+  A strip above the prompt shows the same at a glance (hover it for exact numbers), and `/omikuji` draws a fortune slip with every figure.
+- **sakura-spotify**, optional: what's playing on Spotify, `♪ drifting by: title — artist`, in the same strip, with pause, skip and volume when you hover it. With sakura-hanami on, a paper boat carrying the song's title crosses the water over the length of the song, and each new song tints the light.
+
+Each mod works on its own; turn either off in `/plugin` without touching the other.
+
+## Install
+
+At the prompt of a Claude Code terminal session:
+
+```
+/plugin install sakura-hanami --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+/plugin install sakura-spotify --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+```
+
+Answer `y` to add the marketplace, then press Enter for the user scope.
+
+From a shell instead:
+
+```
+claude plugin install sakura-hanami --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+claude plugin install sakura-spotify --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+```
+
+In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `robbiegothub/Claude-Sakura-Dreamscape-mods`, then **Add plugin**.
+
+The scene draws in the desktop app (light and dark mode); a terminal shows the strip above the prompt.
+
+## Spotify setup (once, about 5 minutes)
+
+Each person uses their own Spotify app, so nobody's keys are shared:
+
+1. At [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard), create an app. Tick **Web API** only, and add the redirect URI `http://127.0.0.1:8763/callback` exactly.
+2. Copy the app's **Client ID** from its Settings. The client secret is never used: sign-in is PKCE.
+3. In Claude Code, run `/spotify-login <client-id>` and open the link it gives.
+4. After you approve, the browser goes to `http://127.0.0.1:8763/callback?code=…` and says it can't connect. That's expected. Copy the whole address and run `/spotify-login <that address>`.
+
+Commands: `/spotify` shows the connection, `/spotify-logout` disconnects and deletes the stored sign-in.
+
+Pause, skip and volume need Spotify Premium; without it the band just shows the song. Some devices (many phones and speakers) refuse outside volume changes, and the volume bars then hide.
+
+## Privacy
+
+- No keys or tokens are in this repository. Your Spotify sign-in stays on your computer: on Windows the refresh token is encrypted with DPAPI for your account and kept in the mod's store under your Claude config folder. On macOS and Linux it is kept in memory only, so you sign in again each session.
+- The Spotify mod talks only to `accounts.spotify.com` and `api.spotify.com`, and polls gently: every 15 s at most while a song plays, less when paused or idle, backing off when offline.

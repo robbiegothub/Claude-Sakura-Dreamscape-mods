@@ -1,0 +1,17 @@
+{
+  "name": "sakura-dreamscape",
+  "owner": { "name": "Sakura Dreamscape" },
+  "description": "A pastel sakura dreamscape theme for Claude Code, and an optional Spotify now-playing band that drifts through it",
+  "plugins": [
+    {
+      "name": "sakura-hanami",
+      "source": "./sakura-hanami",
+      "description": "The dreamscape: a sakura branch that blooms with your context window, a sun and festival lanterns that track your usage limits, and a paper slip that names the model"
+    },
+    {
+      "name": "sakura-spotify",
+      "source": "./sakura-spotify",
+      "description": "What's playing on Spotify in a band above the prompt, with pause, skip and volume on hover; with sakura-hanami, a paper boat carries the song across the water"
+    }
+  ]
+}

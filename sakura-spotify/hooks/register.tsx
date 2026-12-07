@@ -1,0 +1,773 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, Register, RenderInput } from 'claude-code'
+
+import type { Playback, PlaybackStatus, Song } from '../types'
+
+import {
+  ACCOUNTS,
+  API,
+  apiReason,
+  authorizeUrl,
+  challengeOf,
+  form,
+  isClientId,
+  isSongMoved,
+  isStepLit,
+  lineOf,
+  nextDelay,
+  parseCallback,
+  parseNowPlaying,
+  parseTokens,
+  randomToken,
+  REDIRECT_URI,
+  tokenError,
+  VOLUME_GLYPHS,
+  VOLUME_STEPS,
+} from './spotify'
+import { isSealed, seal, unseal } from './vault'
+
+const SIGNED_OUT: Playback = { status: 'signed-out', canControl: true }
+
+const song = atom({ plugin: 'sakura-spotify', key: 'song' } as const, null, { shape: 'song-2' })
+const playback = atom({ plugin: 'sakura-spotify', key: 'playback' } as const, SIGNED_OUT, {
+  shape: 'playback-1',
+})
+// The sakura-hanami strip, when that mod runs: the song joins its row.
+const sakuraReadings = atom({ plugin: 'sakura-hanami', key: 'readings' } as const, null, {
+  shape: 'readings-1',
+})
+
+/** A sign-in begun with /spotify-login, waiting for the browser's address. */
+type Pending = { clientId: string; verifier: string; state: string; at: number }
+
+const PENDING_FOR = 15 * 60_000
+
+// Memory only: the access token never reaches disk, and the refresh token is
+// held here unsealed only while this copy of the module runs.
+let access: { token: string; expiresAt: number } | undefined
+let refresh: { token: string; blob: string | null } | undefined
+let timer: { cancel: () => void } | undefined
+let nextAt = 0
+let isPolling = false
+let idleStreak = 0
+let offlineStreak = 0
+let hasPremiumToast = false
+/** Whether the song has drawn in the sakura-hanami strip yet, this load. */
+let hasJoined = false
+
+// ------------------------------------------------------------------ state
+
+async function setPlayback($: EngineInterface, next: Playback): Promise<void> {
+  const last = await read($, playback)
+
+  if (JSON.stringify(last) !== JSON.stringify(next)) {
+    await update($, playback, () => next)
+  }
+}
+
+/** Writes on a new song, a pause, a resume or a seek: never on a plain poll. */
+async function setSong($: EngineInterface, next: Song | null): Promise<void> {
+  const last = await read($, song)
+
+  if (isSongMoved(last, next)) {
+    await update($, song, () => next)
+  }
+}
+
+async function setStatus(
+  $: EngineInterface,
+  status: PlaybackStatus,
+  detail?: string,
+  volume?: number,
+): Promise<void> {
+  const last = await read($, playback)
+  // The volume stays known while the song does; it goes with the device.
+  const keep = status === 'offline' ? last.volume : volume
+
+  await setPlayback($, {
+    status,
+    canControl: last.canControl,
+    ...(detail === undefined ? {} : { detail }),
+    ...(keep === undefined ? {} : { volume: keep }),
+  })
+}
+
+// ----------------------------------------------------------------- tokens
+
+async function clientIdOf($: EngineInterface): Promise<string | undefined> {
+  const value = await $.store.get('clientId')
+
+  return typeof value === 'string' && isClientId(value) ? value : undefined
+}
+
+/** The refresh token, read again from the store: another session may have turned it over. */
+async function refreshToken($: EngineInterface): Promise<string | undefined> {
+  const stored = await $.store.get('refresh')
+
+  if (!isSealed(stored)) {
+    // Nothing sealed on disk: a token kept in memory only, or none.
+    return refresh?.blob === null ? refresh.token : undefined
+  }
+
+  if (refresh?.blob === stored.blob) {
+    return refresh.token
+  }
+
+  const token = await unseal($, stored)
+  refresh = token === null ? undefined : { token, blob: stored.blob }
+
+  return token ?? undefined
+}
+
+/** Keeps a new refresh token: sealed in the store, or in memory where it can't be sealed. */
+async function keepRefresh($: EngineInterface, token: string): Promise<boolean> {
+  const sealed = await seal($, token)
+
+  if (sealed === null) {
+    refresh = { token, blob: null }
+    await $.store.delete('refresh')
+
+    return false
+  }
+
+  await $.store.set('refresh', sealed)
+  refresh = { token, blob: sealed.blob }
+
+  return true
+}
+
+async function forget($: EngineInterface): Promise<void> {
+  access = undefined
+  refresh = undefined
+  await $.store.delete('refresh')
+}
+
+type NoToken = { fail: 'signed-out' | 'offline' | 'refused'; detail?: string }
+
+async function accessToken($: EngineInterface): Promise<string | NoToken> {
+  const now = await $.clock.now()
+
+  if (access !== undefined && access.expiresAt - 60_000 > now) {
+    return access.token
+  }
+
+  const clientId = await clientIdOf($)
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const token = await refreshToken($)
+
+    if (clientId === undefined || token === undefined) {
+      return { fail: 'signed-out' }
+    }
+
+    let res
+
+    try {
+      res = await $.http.fetch(`${ACCOUNTS}/api/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: form({ grant_type: 'refresh_token', refresh_token: token, client_id: clientId }),
+        timeoutMs: 15_000,
+      })
+    } catch {
+      return { fail: 'offline' }
+    }
+
+    if (res.ok) {
+      const tokens = parseTokens(res.text)
+
+      if (tokens === null) {
+        return { fail: 'refused', detail: 'Spotify sent a token this mod could not read' }
+      }
+
+      access = { token: tokens.access, expiresAt: now + tokens.expiresIn * 1000 }
+
+      if (tokens.refresh !== undefined && tokens.refresh !== token) {
+        await keepRefresh($, tokens.refresh)
+      }
+
+      return tokens.access
+    }
+
+    if (res.status >= 500) {
+      return { fail: 'offline' }
+    }
+
+    const why = tokenError(res.status, res.text)
+
+    // A refresh token another session just turned over: take the new one and try once more.
+    if (why.startsWith('invalid_grant') && attempt === 0) {
+      const stored = await $.store.get('refresh')
+
+      if (isSealed(stored) && stored.blob !== refresh?.blob) {
+        continue
+      }
+    }
+
+    if (why.startsWith('invalid_grant')) {
+      await forget($)
+
+      return { fail: 'signed-out', detail: 'Spotify sign-in expired: run /spotify-login' }
+    }
+
+    return { fail: 'refused', detail: why }
+  }
+
+  return { fail: 'signed-out' }
+}
+
+// --------------------------------------------------------------- polling
+
+async function offline($: EngineInterface): Promise<number> {
+  offlineStreak += 1
+  await setStatus($, 'offline')
+
+  return nextDelay({ kind: 'offline', streak: offlineStreak })
+}
+
+/** One look at "currently playing"; answers how long until the next, or null to stop. */
+async function poll($: EngineInterface): Promise<number | null> {
+  const token = await accessToken($)
+
+  if (typeof token !== 'string') {
+    if (token.fail === 'signed-out') {
+      await setSong($, null)
+      await setStatus($, 'signed-out', token.detail)
+
+      return null
+    }
+
+    if (token.fail === 'offline') {
+      return offline($)
+    }
+
+    await setStatus($, 'problem', token.detail)
+
+    return 300_000
+  }
+
+  let res
+
+  try {
+    // The player endpoint: the song, and the device's volume, in one look.
+    res = await $.http.fetch(`${API}/me/player?additional_types=track,episode`, {
+      headers: { authorization: `Bearer ${token}` },
+      timeoutMs: 15_000,
+    })
+  } catch {
+    return offline($)
+  }
+
+  if (res.status === 401) {
+    access = undefined
+
+    return 1_000
+  }
+
+  if (res.status === 429) {
+    return nextDelay({ kind: 'limited', retryAfterSeconds: Number(res.headers['retry-after'] ?? '30') || 30 })
+  }
+
+  if (res.status >= 500) {
+    return offline($)
+  }
+
+  if (!res.ok) {
+    const { message } = apiReason(res.text)
+    const detail =
+      res.status === 403
+        ? (message ?? 'refused: add your account under User Management in the Spotify dashboard')
+        : (message ?? `HTTP ${res.status}`)
+    await setStatus($, 'problem', detail)
+
+    return 600_000
+  }
+
+  offlineStreak = 0
+  const now = parseNowPlaying(res.status, res.text, await $.clock.now())
+
+  if (now.kind === 'idle') {
+    idleStreak += 1
+    await setSong($, null)
+    await setStatus($, 'idle')
+
+    return nextDelay({ kind: 'idle', streak: idleStreak })
+  }
+
+  idleStreak = 0
+  await setSong($, now.song)
+  await setStatus($, now.kind, undefined, now.volume)
+
+  return nextDelay(now.kind === 'playing' ? { kind: 'playing', remainingMs: now.remainingMs } : { kind: 'paused' })
+}
+
+function schedule($: EngineInterface, ms: number): void {
+  timer?.cancel()
+  void $.clock.now().then(now => {
+    nextAt = now + ms
+  })
+  timer = $.clock.after(ms, () => {
+    void tick($)
+  })
+}
+
+function stop(): void {
+  timer?.cancel()
+  timer = undefined
+  nextAt = 0
+}
+
+async function tick($: EngineInterface): Promise<void> {
+  if (isPolling) {
+    return
+  }
+
+  isPolling = true
+  timer = undefined
+  let delay: number | null
+
+  try {
+    delay = await poll($)
+  } catch (error) {
+    $.ui.log(`sakura-spotify: ${String(error)}`)
+    delay = 120_000
+  } finally {
+    isPolling = false
+  }
+
+  if (delay !== null) {
+    schedule($, delay)
+  } else {
+    stop()
+  }
+}
+
+// --------------------------------------------------------------- sign-in
+
+async function beginSignIn($: EngineInterface, clientId: string): Promise<string> {
+  const verifier = randomToken(64)
+  const state = randomToken(16)
+  const url = authorizeUrl(clientId, await challengeOf(verifier), state)
+  const pending: Pending = { clientId, verifier, state, at: await $.clock.now() }
+
+  await $.store.set('clientId', clientId)
+  await $.store.set('pending', pending)
+  await setPlayback($, { status: 'signing-in', authUrl: url, canControl: true })
+
+  return [
+    '♪ Spotify sign-in',
+    '',
+    `1. Open this page and approve: ${url}`,
+    `2. Your browser then goes to ${REDIRECT_URI}?code=… and shows that it can't connect. That is expected.`,
+    '3. Copy that whole address from the address bar and run: /spotify-login <the address>',
+    '',
+    'The band above the prompt has the same link.',
+  ].join('\n')
+}
+
+async function finishSignIn($: EngineInterface, args: string): Promise<string> {
+  const callback = parseCallback(args)
+  const stored = (await $.store.get('pending')) as Pending | undefined
+  const now = await $.clock.now()
+
+  if (callback === null) {
+    return '♪ That address has no sign-in code in it. Copy the whole 127.0.0.1 address from the browser.'
+  }
+
+  if ('error' in callback) {
+    await $.store.delete('pending')
+    await setPlayback($, SIGNED_OUT)
+
+    return `♪ Spotify did not sign in (${callback.error}). Run /spotify-login to try again.`
+  }
+
+  if (stored === undefined || stored.state !== callback.state || now - stored.at > PENDING_FOR) {
+    return '♪ That address is from another or an older sign-in. Run /spotify-login to start again.'
+  }
+
+  let res
+
+  try {
+    res = await $.http.fetch(`${ACCOUNTS}/api/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form({
+        grant_type: 'authorization_code',
+        code: callback.code,
+        redirect_uri: REDIRECT_URI,
+        client_id: stored.clientId,
+        code_verifier: stored.verifier,
+      }),
+      timeoutMs: 15_000,
+    })
+  } catch {
+    return '♪ Spotify could not be reached. Check the connection and paste the address again (it works for a few minutes).'
+  }
+
+  const tokens = res.ok ? parseTokens(res.text) : null
+
+  if (tokens === null || tokens.refresh === undefined) {
+    return `♪ Spotify refused the sign-in: ${tokenError(res.status, res.text)}. Check the redirect URI is exactly ${REDIRECT_URI}, then run /spotify-login again.`
+  }
+
+  await $.store.delete('pending')
+  access = { token: tokens.access, expiresAt: now + tokens.expiresIn * 1000 }
+  const isSealedOnDisk = await keepRefresh($, tokens.refresh)
+  await setPlayback($, { status: 'idle', canControl: (tokens.scope ?? '').includes('user-modify-playback-state') })
+  idleStreak = 0
+  offlineStreak = 0
+  schedule($, 200)
+
+  return isSealedOnDisk
+    ? '♪ Connected to Spotify. The sign-in is kept encrypted for your Windows account; /spotify-logout removes it.'
+    : '♪ Connected to Spotify for this session. The sign-in could not be encrypted here, so it is kept in memory only and you will sign in again next session.'
+}
+
+// --------------------------------------------------------------- controls
+
+type Action = 'pause' | 'play' | 'next' | { volume: number }
+
+// The last volume before a mute, so unmuting goes back to it.
+let unmuteTo = 50
+
+async function control($: EngineInterface, action: Action): Promise<void> {
+  const token = await accessToken($)
+
+  if (typeof token !== 'string') {
+    $.ui.toast('♪ Spotify is not connected right now.')
+
+    return
+  }
+
+  const path =
+    typeof action === 'string'
+      ? action
+      : `volume?volume_percent=${Math.max(0, Math.min(100, Math.round(action.volume)))}`
+
+  // Show the new volume at once; the next look confirms it.
+  if (typeof action !== 'string') {
+    const last = await read($, playback)
+
+    if ((last.volume ?? 0) > 0 && action.volume === 0) {
+      unmuteTo = last.volume ?? 50
+    }
+
+    await setPlayback($, { ...last, volume: action.volume })
+  }
+
+  let res
+
+  try {
+    res = await $.http.fetch(`${API}/me/player/${path}`, {
+      method: action === 'next' ? 'POST' : 'PUT',
+      headers: { authorization: `Bearer ${token}` },
+      // An empty body, so the request carries Content-Length: 0 as Spotify asks.
+      body: '',
+      timeoutMs: 10_000,
+    })
+  } catch {
+    $.ui.toast('♪ Spotify could not be reached.')
+
+    return
+  }
+
+  if (res.ok) {
+    schedule($, 900)
+
+    return
+  }
+
+  const { reason, message } = apiReason(res.text)
+
+  if (res.status === 403 && (reason === 'PREMIUM_REQUIRED' || /premium/i.test(message ?? ''))) {
+    const last = await read($, playback)
+    await setPlayback($, { ...last, canControl: false })
+
+    if (!hasPremiumToast) {
+      hasPremiumToast = true
+      $.ui.toast('♪ Pause and skip need Spotify Premium. The band will keep showing what is playing.')
+    }
+
+    return
+  }
+
+  if (reason === 'VOLUME_CONTROL_DISALLOW') {
+    const { volume: _gone, ...rest } = await read($, playback)
+    await setPlayback($, rest)
+    $.ui.toast('♪ This Spotify device does not let its volume be set from outside.')
+
+    return
+  }
+
+  if (reason === 'NO_ACTIVE_DEVICE' || res.status === 404) {
+    $.ui.toast('♪ No active Spotify device: start playing in the Spotify app first.')
+
+    return
+  }
+
+  if (res.status === 401) {
+    access = undefined
+  }
+
+  $.ui.toast(`♪ Spotify: ${message ?? `HTTP ${res.status}`}`)
+}
+
+// ------------------------------------------------------------------- band
+
+/**
+ * The Spotify part of the band, for its own row or for sakura's strip:
+ * the song, and on hover pause, skip and five volume bars. Null for none.
+ */
+async function part(
+  $: EngineInterface,
+  e: RenderInput<'AbovePrompt'>,
+  isJoined: boolean,
+) {
+  const pb = await read($, playback)
+  const now = await read($, song)
+  const { Box, Button, Link, Text } = $.ui.resolve(e)
+  const lead = isJoined ? ' │ ♪ ' : '♪ '
+
+  if (pb.status === 'signing-in' && pb.authUrl !== undefined) {
+    return (
+      <Box key="spotify" flexDirection="row">
+        <Text dimColor>{lead}</Text>
+        <Link href={pb.authUrl} label="Open Spotify sign-in" />
+        <Text dimColor wrap="truncate-end">
+          {', then /spotify-login <the 127.0.0.1 address>'}
+        </Text>
+      </Box>
+    )
+  }
+
+  if (pb.status === 'signed-out' || pb.status === 'problem') {
+    const words =
+      pb.status === 'problem'
+        ? `Spotify: ${pb.detail ?? 'something went wrong'}`
+        : (pb.detail ?? (isJoined ? '/spotify-login' : 'Spotify: /spotify-login to show what is playing'))
+
+    return (
+      <Box key="spotify">
+        <Text dimColor wrap="truncate-end">{`${lead}${words}`}</Text>
+      </Box>
+    )
+  }
+
+  if (now === null || pb.status === 'idle') {
+    return null
+  }
+
+  const shown = pb.status === 'playing' ? 'playing' : pb.status === 'paused' ? 'paused' : 'offline'
+  const hasControls = pb.canControl && shown !== 'offline'
+  const volume = pb.volume
+  const words = lineOf(now, shown).slice(2)
+
+  // The part grows to the row's end, so hovering anywhere right of the song
+  // counts. The controls open on a line of their own just above the song: the
+  // desktop draws each Button natively, wider than the cells the band lays it
+  // out in, so beside the song they would run off the edge. Above it, the song
+  // stays under the pointer as the band grows upward.
+  return (
+    <Box key="spotify" flexDirection="column" flexGrow={1}>
+      {hasControls ? (
+        // Padding above the controls widens the hover area upward, so a pointer
+        // drifting a little high while setting the volume keeps them open.
+        <Box display="none" hover={{ display: 'flex' }} flexDirection="row" paddingTop="md">
+          <Text dimColor>{' '.repeat(lead.length)}</Text>
+          <Button
+            key="toggle"
+            plain
+            label={shown === 'playing' ? '⏸' : '▶'}
+            onPress={() => control($, shown === 'playing' ? 'pause' : 'play')}
+          />
+          <Text> </Text>
+          <Button key="skip" plain label="⏭" onPress={() => control($, 'next')} />
+          {volume === undefined ? null : (
+            <Box flexDirection="row">
+              <Text dimColor>{'  '}</Text>
+              <Button
+                key="mute"
+                plain
+                label={volume === 0 ? '🔇' : '🔈'}
+                onPress={() => control($, { volume: volume === 0 ? unmuteTo : 0 })}
+              />
+              <Text> </Text>
+              {VOLUME_STEPS.map((step, i) => (
+                <Button
+                  key={`vol-${step}`}
+                  plain
+                  label={VOLUME_GLYPHS[i]!}
+                  dimColor={!isStepLit(step, volume)}
+                  onPress={() => control($, { volume: step })}
+                />
+              ))}
+            </Box>
+          )}
+        </Box>
+      ) : null}
+      <Text dimColor={shown !== 'playing'} wrap="truncate-end">
+        {`${lead}${words}`}
+      </Text>
+    </Box>
+  )
+}
+
+// ------------------------------------------------------------------ hooks
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    const started = await next(e)
+
+    await $.command.register({
+      name: 'spotify-login',
+      description: 'Connect Spotify for the now-playing band: give your app’s Client ID, then the address the browser lands on',
+      argumentHint: '<client-id> | <the 127.0.0.1 address>',
+      immediate: true,
+    })
+    await $.command.register({
+      name: 'spotify-logout',
+      description: 'Disconnect Spotify and delete the stored sign-in',
+      immediate: true,
+    })
+    await $.command.register({
+      name: 'spotify',
+      description: 'Show the Spotify band’s connection, song and polling',
+      immediate: true,
+    })
+
+    const clientId = await clientIdOf($)
+    const pending = (await $.store.get('pending')) as Pending | undefined
+    const now = await $.clock.now()
+
+    if (clientId !== undefined && isSealed(await $.store.get('refresh'))) {
+      await setStatus($, 'idle')
+      schedule($, 1_500)
+    } else if (pending !== undefined && now - pending.at < PENDING_FOR) {
+      const url = authorizeUrl(pending.clientId, await challengeOf(pending.verifier), pending.state)
+      await setPlayback($, { status: 'signing-in', authUrl: url, canControl: true })
+    } else {
+      await setPlayback($, SIGNED_OUT)
+    }
+
+    return started
+  })
+
+  // Back at the keyboard after a quiet spell: look again soon, not in two minutes.
+  on('prompt.submit', async ($, e, next) => {
+    const { status } = await read($, playback)
+
+    if (timer !== undefined && (status === 'idle' || status === 'offline' || status === 'paused')) {
+      if (nextAt - (await $.clock.now()) > 20_000) {
+        idleStreak = 0
+        offlineStreak = Math.min(offlineStreak, 1)
+        schedule($, 2_000)
+      }
+    }
+
+    return next(e)
+  })
+
+  // Its own row, until the song has joined the sakura-hanami strip: it steps
+  // aside only once the join has drawn, so the song is never lost between them.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey || (hasJoined && (await read($, sakuraReadings)) !== null)) {
+      return next(e)
+    }
+
+    return (await part($, e, false)) ?? next(e)
+  })
+
+  // Joined to the sakura-hanami strip: whatever that row is, then the song.
+  // Both mods pass the row along, so it joins in either order.
+  on('ui.render', { component: 'AbovePrompt', plugin: 'sakura-hanami' }, async ($, e, next) => {
+    const beneath = await next(e)
+
+    // No strip up (no readings yet, or a survey): the song keeps its own row.
+    if (e.props.hasSurvey || (await read($, sakuraReadings)) === null) {
+      return beneath
+    }
+
+    const joined = await part($, e, true)
+
+    if (joined === null) {
+      return beneath
+    }
+
+    // The first join: draw the own row again, so it steps aside now.
+    if (!hasJoined) {
+      hasJoined = true
+      $.ui.invalidate('ui.render')
+    }
+
+    const { Box } = $.ui.resolve(e)
+
+    return (
+      <Box key="spotify-join" flexDirection="row" flexGrow={1} alignItems="flex-end">
+        {beneath}
+        {joined}
+      </Box>
+    )
+  })
+
+  on('command.run', { command: 'spotify-login' }, async ($, e) => {
+    const args = e.args.trim()
+
+    if (args.includes('?')) {
+      return { text: await finishSignIn($, args), isTextDisplayOnly: true }
+    }
+
+    if (isClientId(args)) {
+      return { text: await beginSignIn($, args.toLowerCase()), isTextDisplayOnly: true }
+    }
+
+    const saved = await clientIdOf($)
+
+    if (args === '' && saved !== undefined) {
+      return { text: await beginSignIn($, saved), isTextDisplayOnly: true }
+    }
+
+    return {
+      text: [
+        '♪ Give your Spotify app’s Client ID: /spotify-login <client-id>',
+        '',
+        'From developer.spotify.com/dashboard → your app → Settings. The app needs the',
+        `redirect URI ${REDIRECT_URI} and the Web API ticked. No client secret is used.`,
+      ].join('\n'),
+      isTextDisplayOnly: true,
+    }
+  })
+
+  on('command.run', { command: 'spotify-logout' }, async $ => {
+    stop()
+    await forget($)
+    await $.store.delete('pending')
+    await setSong($, null)
+    await setPlayback($, SIGNED_OUT)
+
+    return {
+      text: '♪ Disconnected from Spotify; the stored sign-in is deleted. Your Client ID is kept, so /spotify-login alone signs in again.',
+      isTextDisplayOnly: true,
+    }
+  })
+
+  on('command.run', { command: 'spotify' }, async $ => {
+    const pb = await read($, playback)
+    const now = await read($, song)
+    const clock = await $.clock.now()
+    const stored = await $.store.get('refresh')
+    const lines = ['♪ Spotify band', '', `status    ${pb.status}${pb.detail === undefined ? '' : `: ${pb.detail}`}`]
+
+    if (now !== null) {
+      lines.push(`song      ${now.title}${now.artist === '' ? '' : ` — ${now.artist}`} (${now.kind}, light tint ${now.mood})`)
+    }
+
+    lines.push(
+      `next look ${timer === undefined ? 'none scheduled' : `in ${Math.max(0, Math.round((nextAt - clock) / 1000))}s`}`,
+      `controls  ${pb.canControl ? 'pause and skip on hover' : 'off (Premium or permission missing)'}`,
+      `sign-in   ${isSealed(stored) ? 'stored, encrypted with Windows DPAPI' : refresh !== undefined ? 'in memory for this session only' : 'none'}`,
+      `client ID ${(await clientIdOf($)) === undefined ? 'not set' : 'set'}`,
+    )
+
+    return { text: lines.join('\n'), isTextDisplayOnly: true }
+  })
+}

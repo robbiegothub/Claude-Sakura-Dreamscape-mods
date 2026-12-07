@@ -1,0 +1,16 @@
+# Each mod's own one-plugin marketplace file, for installing from this folder
+# on the machine it was made on; the repository's marketplace is the one at
+# the top, in .claude-plugin/marketplace.json.
+sakura-hanami/.claude-plugin/marketplace.json
+sakura-spotify/.claude-plugin/marketplace.json
+
+# Written by Claude Code each time it loads a mod.
+.claude-plugin/types/
+*/.claude-plugin/types/
+
+# Made by the operating system or an editor.
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.log

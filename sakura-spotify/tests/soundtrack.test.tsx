@@ -2,9 +2,13 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import type { Track } from '../types'
 import {
+  batches,
+  defaultPlaylistName,
   isHeardEnough,
   isPlaylistable,
   listenStep,
+  parseCreated,
+  PLAYLIST_DESCRIPTION,
   smallestArt,
   soundtrackLine,
   trackOfPlayer,
@@ -54,6 +58,8 @@ function playerOf(one: Playing, now: number) {
 }
 
 type Options = {
+  /** What the soundtrack held before this load (an earlier load of the mod wrote it). */
+  seeded?: Track[]
   /** The permissions the token answer says the sign-in holds. */
   scope?: string
   /** Spotify's answer to each POST, else 201 with an empty body. */
@@ -71,6 +77,14 @@ async function session($: Engine, on: On, first: Playing, options: Options = {})
   on('command.register', () => ({ value: { command: 'sp' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.toast', () => ({ value: undefined }))
+
+  if (options.seeded !== undefined) {
+    const seeded = options.seeded
+
+    on('state.get', (_, e, next) =>
+      e.key === 'soundtrack' ? { value: { value: { shape: 'soundtrack-1', value: seeded }, version: 1 } } : next(e),
+    )
+  }
   on('process.run', () => ({
     value: { exitCode: 0, stdout: 'fake-refresh', stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   }))
@@ -229,11 +243,11 @@ test('songs heard for 30 s join the soundtrack in order, as the clock moves acro
   expect(await s.sp('soundtrack')).toContain('No songs')
 
   await s.clock.advance(25_000)
-  expect(await s.sp('soundtrack')).toBe('♪ 1 song this session, lately: Petal Drift — Aoi')
+  expect(await s.sp('soundtrack')).toContain('♪ 1 song this session, lately: Petal Drift — Aoi')
 
   s.play(B)
   await s.clock.advance(50_000)
-  expect(await s.sp('soundtrack')).toBe('♪ 2 songs this session, lately: Lantern Walk — Sora · Petal Drift — Aoi')
+  expect(await s.sp('soundtrack')).toContain('♪ 2 songs this session, lately: Lantern Walk — Sora · Petal Drift — Aoi')
 })
 
 test('a song skipped after a few seconds stays out, and a song is not kept twice in a row', async ($, on) => {
@@ -252,7 +266,7 @@ test('a song skipped after a few seconds stays out, and a song is not kept twice
   s.play(A)
   await s.clock.advance(45_000)
 
-  expect(await s.sp('soundtrack')).toBe('♪ 3 songs this session, lately: Petal Drift — Aoi · Night Ferry — Ren · Petal Drift — Aoi')
+  expect(await s.sp('soundtrack')).toContain('♪ 3 songs this session, lately: Petal Drift — Aoi · Night Ferry — Ren · Petal Drift — Aoi')
 })
 
 test('a local file never joins the soundtrack', async ($, on) => {
@@ -263,5 +277,142 @@ test('a local file never joins the soundtrack', async ($, on) => {
 
   s.play(A)
   await s.clock.advance(45_000)
-  expect(await s.sp('soundtrack')).toBe('♪ 1 song this session, lately: Petal Drift — Aoi')
+  expect(await s.sp('soundtrack')).toContain('♪ 1 song this session, lately: Petal Drift — Aoi')
+})
+
+// ------------------------------------------------------------------ saving
+
+test('saving: a calm default name, batches of 100, and the playlist page', () => {
+  expect(defaultPlaylistName(Date.parse('2026-12-07T12:00:00Z'))).toBe('claude session · 7 dec 2026')
+  expect(batches([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]])
+  expect(batches(Array.from({ length: 250 }, (_, i) => i)).map(one => one.length)).toEqual([100, 100, 50])
+  expect(batches([])).toEqual([])
+  expect(parseCreated(JSON.stringify({ id: 'PL1', external_urls: { spotify: 'https://open.spotify.com/playlist/PL1' } }))).toEqual({
+    id: 'PL1',
+    url: 'https://open.spotify.com/playlist/PL1',
+  })
+  expect(parseCreated(JSON.stringify({ id: 'PL1', external_urls: { spotify: 'https://elsewhere.example/PL1' } }))).toEqual({ id: 'PL1' })
+  expect(parseCreated(JSON.stringify({ id: '../me' }))).toBeNull()
+  expect(parseCreated('')).toBeNull()
+})
+
+const CREATED = { id: 'PL1', uri: 'spotify:playlist:PL1', external_urls: { spotify: 'https://open.spotify.com/playlist/PL1' } }
+
+/** Answers "create playlist" with CREATED and each "add items" with a snapshot. */
+const spotifyMakes = (method: string, url: string) =>
+  method === 'POST' && url.endsWith('/me/playlists') ? json(201, CREATED) : json(201, { snapshot_id: 'snap' })
+
+test('/sp soundtrack save makes a private playlist and adds the songs in order', async ($, on) => {
+  const s = await session($, on, song(A.id, A.name, A.artist, T0), { answer: spotifyMakes })
+
+  await s.clock.advance(45_000)
+  s.play(B)
+  await s.clock.advance(45_000)
+
+  expect(await s.sp('soundtrack')).toContain('/sp soundtrack save')
+  expect(await s.sp('soundtrack save')).toBe('♪ saved 2 songs to “claude session · 7 dec 2026” · https://open.spotify.com/playlist/PL1')
+
+  expect(s.sent.map(one => `${one.method} ${one.url}`)).toEqual([
+    'POST https://api.spotify.com/v1/me/playlists',
+    'POST https://api.spotify.com/v1/playlists/PL1/items',
+  ])
+  expect(s.sent[0]?.body).toEqual({ name: 'claude session · 7 dec 2026', public: false, description: PLAYLIST_DESCRIPTION })
+  expect(s.sent[1]?.body).toEqual({ uris: [`spotify:track:${A.id}`, `spotify:track:${B.id}`] })
+})
+
+test('/sp soundtrack save takes a name, as typed', async ($, on) => {
+  const s = await session($, on, song(A.id, A.name, A.artist, T0), { answer: spotifyMakes })
+  await s.clock.advance(45_000)
+
+  expect(await s.sp('soundtrack save Late Night Mix')).toBe('♪ saved 1 song to “Late Night Mix” · https://open.spotify.com/playlist/PL1')
+  expect((s.sent[0]?.body as { name?: string }).name).toBe('Late Night Mix')
+})
+
+test('without the playlist permission, saving asks for /spotify-login once more and sends nothing', async ($, on) => {
+  const s = await session($, on, song(A.id, A.name, A.artist, T0), {
+    scope: 'user-modify-playback-state user-library-modify',
+    answer: spotifyMakes,
+  })
+  await s.clock.advance(45_000)
+
+  const line = (await s.sp('soundtrack save')) ?? ''
+
+  expect(line).toContain('/spotify-login once more')
+  expect(line.split('\n').length).toBe(1)
+  expect(s.sent).toEqual([])
+})
+
+test('nothing heard yet: nothing to save, and nothing sent', async ($, on) => {
+  const s = await session($, on, song(A.id, A.name, A.artist, T0), { answer: spotifyMakes })
+
+  expect(await s.sp('soundtrack save')).toContain('Nothing to save yet')
+  expect(await s.sp('soundtrack dance')).toBe('♪ Try /sp soundtrack, or /sp soundtrack save [name]')
+  expect(s.sent).toEqual([])
+})
+
+test('more songs than one request takes go in batches of 100', async ($, on) => {
+  const seeded: Track[] = Array.from({ length: 140 }, (_, i) => ({
+    uri: `spotify:track:t${i}`,
+    title: `Song ${i}`,
+    artist: 'Aoi',
+    kind: 'track',
+    durationMs: 200_000,
+  }))
+  const s = await session($, on, song(A.id, A.name, A.artist, T0), { answer: spotifyMakes, seeded })
+
+  expect(await s.sp('soundtrack save')).toBe('♪ saved 140 songs to “claude session · 7 dec 2026” · https://open.spotify.com/playlist/PL1')
+
+  const adds = s.sent.filter(one => one.url.endsWith('/playlists/PL1/items'))
+
+  expect(adds.map(one => (one.body as { uris: string[] }).uris.length)).toEqual([100, 40])
+  expect((adds[0]?.body as { uris: string[] }).uris[0]).toBe('spotify:track:t0')
+  expect((adds[1]?.body as { uris: string[] }).uris.at(-1)).toBe('spotify:track:t139')
+})
+
+test('failures: Spotify refusing the playlist, refusing the songs, or out of reach', async ($, on) => {
+  let refuse: 'create' | 'items' | 'offline' | 'none' = 'create'
+  const s = await session($, on, song(A.id, A.name, A.artist, T0), {
+    answer: (method, url) => {
+      if (refuse === 'create' && url.endsWith('/me/playlists')) {
+        return json(403, { error: { status: 403, message: 'Forbidden' } })
+      }
+
+      if (refuse === 'items' && url.endsWith('/items')) {
+        return json(400, { error: { status: 400, message: 'Invalid base62 id' } })
+      }
+
+      if (refuse === 'offline') {
+        throw new Error('offline')
+      }
+
+      return spotifyMakes(method, url)
+    },
+  })
+  await s.clock.advance(45_000)
+
+  const refused = await s.sp('soundtrack save')
+  expect(refused).toContain('Spotify refused the playlist')
+  expect(refused).toContain('/spotify-login')
+  expect(s.sent.length).toBe(1)
+
+  refuse = 'items'
+  expect(await s.sp('soundtrack save')).toBe(
+    '♪ made “claude session · 7 dec 2026” but saved 0 of 1 song: Spotify: Invalid base62 id · https://open.spotify.com/playlist/PL1',
+  )
+
+  refuse = 'offline'
+  expect(await s.sp('soundtrack save')).toBe('♪ Spotify could not be reached.')
+
+  refuse = 'none'
+  expect(await s.sp('soundtrack save')).toContain('♪ saved 1 song')
+})
+
+test('a playlist answer without a page still saves, and says so without a link', async ($, on) => {
+  const s = await session($, on, song(A.id, A.name, A.artist, T0), {
+    answer: (method, url) => (url.endsWith('/me/playlists') ? json(201, { id: 'PL2' }) : spotifyMakes(method, url)),
+  })
+  await s.clock.advance(45_000)
+
+  expect(await s.sp('soundtrack save')).toBe('♪ saved 1 song to “claude session · 7 dec 2026”')
+  expect(s.sent.at(-1)?.url).toBe('https://api.spotify.com/v1/playlists/PL2/items')
 })

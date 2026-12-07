@@ -1,9 +1,11 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, HttpResponse } from 'claude-code'
 
 import type { Track } from '../types'
 
-import type { PlayerLook } from './core'
+import type { Outcome, PlayerLook } from './core'
+import { hasScope, quickLine, send } from './core'
+import { apiReason, PLAYLIST_SCOPE } from './spotify'
 
 // The session soundtrack: the songs listened to during this Claude Code
 // session, in order, each kept once it has really been heard (see
@@ -203,13 +205,134 @@ export function soundtrackLine(list: readonly Track[]): string {
   return `♪ ${songCount(list.length)} this session, lately: ${lately}`
 }
 
+const SAVE_HINT = '/sp soundtrack save [name] keeps them in a private playlist'
+
 /** `/sp soundtrack …`: the words after `soundtrack`. */
 export async function soundtrackSp($: EngineInterface, words: string[]): Promise<string> {
   const list = await read($, soundtrack)
+  const [sub = '', ...rest] = words
 
-  if (words.length > 0) {
-    return '♪ Try /sp soundtrack'
+  if (sub.toLowerCase() === 'save') {
+    return saveSoundtrack($, list, rest.join(' '))
   }
 
-  return soundtrackLine(list)
+  if (sub !== '') {
+    return '♪ Try /sp soundtrack, or /sp soundtrack save [name]'
+  }
+
+  return list.length === 0 ? soundtrackLine(list) : `${soundtrackLine(list)}\n  ${SAVE_HINT}`
+}
+
+// ------------------------------------------------------------------ saving
+
+/** How many items Spotify takes in one "add items to playlist" request. */
+export const ITEMS_PER_REQUEST = 100
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+/** "claude session · 7 dec 2026", for the day at `now`. */
+export function defaultPlaylistName(now: number): string {
+  const day = new Date(now)
+
+  return `claude session · ${day.getDate()} ${MONTHS[day.getMonth()]} ${day.getFullYear()}`
+}
+
+export const PLAYLIST_DESCRIPTION = 'songs heard during a Claude Code session, made by sakura-spotify'
+
+/** The list cut into requests of at most `size`. */
+export function batches<T>(list: readonly T[], size = ITEMS_PER_REQUEST): T[][] {
+  const out: T[][] = []
+
+  for (let i = 0; i < list.length; i += size) {
+    out.push(list.slice(i, i + size))
+  }
+
+  return out
+}
+
+/** The new playlist's id and its open.spotify.com page, from "create playlist"'s answer. */
+export function parseCreated(text: string): { id: string; url?: string } | null {
+  try {
+    const body = JSON.parse(text) as { id?: unknown; external_urls?: { spotify?: unknown } }
+
+    if (typeof body.id !== 'string' || !/^[0-9A-Za-z]+$/.test(body.id)) {
+      return null
+    }
+
+    const url = body.external_urls?.spotify
+
+    return typeof url === 'string' && url.startsWith('https://open.spotify.com/') ? { id: body.id, url } : { id: body.id }
+  } catch {
+    return null
+  }
+}
+
+const RELOGIN_TO_SAVE =
+  '♪ To save playlists, run /spotify-login once more: it asks Spotify for permission to make private playlists.'
+
+/** Why a playlist request failed, in one line. */
+function refusalLine(outcome: Outcome, res: HttpResponse | undefined): string {
+  if (res?.status === 403) {
+    return '♪ Spotify refused the playlist: if you signed in before playlists, run /spotify-login once more.'
+  }
+
+  // A 404 isn't a missing device here, nor a refusal Premium: say what Spotify said.
+  if (res !== undefined && (outcome === 'no-device' || outcome === 'premium' || outcome === 'ok')) {
+    return `♪ Spotify: ${apiReason(res.text).message ?? `HTTP ${res.status}`}`
+  }
+
+  return quickLine(outcome, '')
+}
+
+/**
+ * Makes a private playlist of the soundtrack (Spotify's "create playlist",
+ * POST /me/playlists) and adds its songs (POST /playlists/{id}/items, 100 at
+ * a time). Answers the line `/sp` shows.
+ */
+export async function saveSoundtrack($: EngineInterface, list: readonly Track[], asked: string): Promise<string> {
+  if (list.length === 0) {
+    return '♪ Nothing to save yet: a song joins the soundtrack after 30 s of listening.'
+  }
+
+  if ((await hasScope($, PLAYLIST_SCOPE)) === false) {
+    return RELOGIN_TO_SAVE
+  }
+
+  const name = (asked.trim() === '' ? defaultPlaylistName(await $.clock.now()) : asked.trim()).slice(0, 100)
+  const made = await send($, 'POST', 'me/playlists', {
+    quiet: true,
+    lookAgainMs: null,
+    json: { name, public: false, description: PLAYLIST_DESCRIPTION },
+  })
+
+  if (made.outcome !== 'ok' || made.res === undefined) {
+    return refusalLine(made.outcome, made.res)
+  }
+
+  const playlist = parseCreated(made.res.text)
+
+  if (playlist === null) {
+    return '♪ Spotify made a playlist this mod could not read: look for it in your library.'
+  }
+
+  const where = playlist.url === undefined ? '' : ` · ${playlist.url}`
+  let saved = 0
+
+  for (const batch of batches(list.map(one => one.uri))) {
+    const added = await send($, 'POST', `playlists/${playlist.id}/items`, {
+      quiet: true,
+      lookAgainMs: null,
+      json: { uris: batch },
+    })
+
+    if (added.outcome !== 'ok') {
+      const why = refusalLine(added.outcome, added.res).replace(/^♪ /, '')
+
+      return `♪ made “${name}” but saved ${saved} of ${songCount(list.length)}: ${why}${where}`
+    }
+
+    saved += batch.length
+  }
+
+  return `♪ saved ${songCount(saved)} to “${name}”${where}`
 }

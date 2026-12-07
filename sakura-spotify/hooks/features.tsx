@@ -157,7 +157,7 @@ export function featuresSpUsages(): string[] {
     // [usage: seek]
 
     // [usage: soundtrack]
-    'soundtrack',
+    'soundtrack (save [name])',
 
     // [usage: devices]
 

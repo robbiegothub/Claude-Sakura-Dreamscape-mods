@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { DEFAULTS, glanceText, PART_GAP, settingsOf, withPart } from '../hooks/core'
 import { featuresDeskUsages } from '../hooks/features'
-import { deskHelp } from '../hooks/register'
+import { deskHelp, songShows } from '../hooks/register'
 import { parseSettingWords, settingsList } from '../hooks/settings-words'
 
 import { BAND, runCommand, seedState, startSession } from './kit'
@@ -59,4 +59,46 @@ test('setting one piece keeps the others, and the last piece gone leaves no glan
   expect(withPart({ git: '⎇ main', focus: '◷ 18m' }, 'focus', null)).toEqual({ parts: { git: '⎇ main' } })
   expect(withPart({ git: '⎇ main' }, 'git', '')).toBe(null)
   expect(withPart(undefined, 'activity', '· thinking')).toEqual({ parts: { activity: '· thinking' } })
+})
+
+/** The state a session with the sakura strip up holds, with a Spotify song or none. */
+function stripState(on: Parameters<typeof seedState>[0], withSong: boolean) {
+  const values: Record<string, Record<string, { shape: string; value: unknown }>> = {
+    'sakura-desk': { glance: { shape: 'glance-1', value: { parts: { git: '⎇ main ↑2' } } } },
+    'sakura-hanami': { readings: { shape: 'readings-1', value: { fill: 0.2 } } },
+    'sakura-spotify': withSong
+      ? {
+          song: { shape: 'song-2', value: { id: 's1', title: 'Hanami Dream', artist: 'Aoi', kind: 'track', mood: 1, durationMs: 200_000, progressMs: 1_000, at: 0, isPlaying: true } },
+          playback: { shape: 'playback-1', value: { status: 'playing', canControl: true } },
+        }
+      : {},
+  }
+
+  on('state.get', (_, e, next) => {
+    const value = values[e.plugin]?.[e.key]
+
+    return value === undefined ? next(e) : { value: { value, version: 1 } }
+  })
+}
+
+test('the glance joins the strip only while no Spotify song shows there', () => {
+  const song = { id: 's1' }
+
+  expect(songShows(song, { status: 'playing' })).toBe(true)
+  expect(songShows(song, { status: 'paused' })).toBe(true)
+  expect(songShows(song, { status: 'idle' })).toBe(false)
+  expect(songShows(null, { status: 'playing' })).toBe(false)
+  expect(songShows(song, null)).toBe(false)
+  expect(songShows(song, 'odd')).toBe(false)
+})
+
+test('with a Spotify song in the strip, the glance keeps a row of its own', async ($, on) => {
+  stripState(on, true)
+  await startSession($, on)
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const own = await $.ui.mount({ ...BAND, surface })
+    expect((await own.find({ type: 'Text', text: /⎇ main/ }))?.text).toBe('⎇ main ↑2')
+    await own.unmount()
+  }
 })

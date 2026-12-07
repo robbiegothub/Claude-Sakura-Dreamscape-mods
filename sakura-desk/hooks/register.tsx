@@ -27,8 +27,37 @@ const sakuraReadings = atom({ plugin: 'sakura-hanami', key: 'readings' } as cons
   shape: 'readings-1',
 })
 
+// The sakura-spotify song, when that mod runs: while it shows in the strip,
+// the glance takes a row of its own, so the song keeps its room.
+const spotifySong = atom({ plugin: 'sakura-spotify', key: 'song' } as const, null, { shape: 'song-2' })
+const spotifyPlayback = atom({ plugin: 'sakura-spotify', key: 'playback' } as const, null, { shape: 'playback-1' })
+
 /** Whether the glance has drawn in the sakura-hanami strip yet, this load. */
 let hasJoined = false
+
+/** The Spotify playback statuses in which its song shows in the strip. */
+const SONG_SHOWS = new Set(['playing', 'paused', 'offline'])
+
+/** Whether sakura-spotify's song shows in the strip, from its two values (read loosely). */
+export function songShows(song: unknown, playback: unknown): boolean {
+  const status = (playback as { status?: unknown } | null)?.status
+
+  return song !== null && song !== undefined && typeof status === 'string' && SONG_SHOWS.has(status)
+}
+
+/**
+ * Whether the glance joins the sakura strip: the strip is up and joining is
+ * on, and no Spotify song shares the row. Strip, glance and song in one row
+ * cut the song to a few letters and pushed its hover rows past the window's
+ * edge, so with a song up the glance keeps a row of its own just above.
+ */
+async function joinsStrip($: EngineInterface): Promise<boolean> {
+  if (!settingsNow().joinStrip || (await read($, sakuraReadings).catch(() => null)) === null) {
+    return false
+  }
+
+  return !songShows(await read($, spotifySong).catch(() => null), await read($, spotifyPlayback).catch(() => null))
+}
 
 /** `/desk` alone or with a word nobody claims: what it offers. */
 export function deskHelp(problem?: string, more: readonly string[] = []): string {
@@ -134,9 +163,7 @@ export const register: Register = (on, options) => {
 
   // Its own row, until the glance has joined the sakura-hanami strip.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const settings = settingsNow()
-
-    if (e.props.hasSurvey || (hasJoined && settings.joinStrip && (await read($, sakuraReadings)) !== null)) {
+    if (e.props.hasSurvey || (hasJoined && (await joinsStrip($)))) {
       return next(e)
     }
 
@@ -147,7 +174,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt', plugin: 'sakura-hanami' }, async ($, e, next) => {
     const beneath = await next(e)
 
-    if (!settingsNow().joinStrip || e.props.hasSurvey || (await read($, sakuraReadings)) === null) {
+    if (e.props.hasSurvey || !(await joinsStrip($))) {
       return beneath
     }
 

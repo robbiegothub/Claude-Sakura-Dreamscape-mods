@@ -68,6 +68,11 @@ declare module 'claude-code' {
 
       // [state: more]
     }
+    /** Read only: whether a Spotify song shares the strip, to keep a row of its own then. */
+    'sakura-spotify': {
+      song: Shaped<unknown>
+      playback: Shaped<unknown>
+    }
     /** Read only: whether the sakura-hanami strip is up, to join its row. */
     'sakura-hanami': {
       readings: Shaped<unknown>

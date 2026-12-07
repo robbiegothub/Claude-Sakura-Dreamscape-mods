@@ -30,6 +30,7 @@ import { prevPiece, seekLine, spPrev, spSeek } from './seek'
 import { devicePiece, deviceWords, noteDevice } from './devices'
 
 // [import: panel-view]
+import { panelCommand, registerPanel } from './panel'
 
 // [import: panel-data]
 
@@ -51,6 +52,7 @@ export function featuresRegister(on: On): void {
   // [register: devices]
 
   // [register: panel-view]
+  registerPanel(on)
 
   // [register: panel-data]
 
@@ -115,6 +117,8 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
       return deviceWords($, words)
 
     // [sp: panel-view]
+    case 'panel':
+      return panelCommand($)
 
     // [sp: panel-data]
 
@@ -158,6 +162,7 @@ export function isFeatureVerb(verb: string): boolean {
     'devices',
 
     // [verbs: panel-view]
+    'panel',
 
     // [verbs: panel-data]
 
@@ -187,6 +192,7 @@ export function featuresSpUsages(): string[] {
     'device [name]',
 
     // [usage: panel-view]
+    'panel',
 
     // [usage: panel-data]
 

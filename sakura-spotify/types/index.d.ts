@@ -107,6 +107,8 @@ declare module 'claude-code' {
       // [state: panel-data]
 
       // [state: panel-art]
+      /** Counts pictures landed in the art cache: the pane reads it to redraw when one does. */
+      artReady: Shaped<number>
 
       // [state: more]
     }

@@ -36,6 +36,7 @@ import { panelCommand, registerPanel } from './panel'
 // [import: panel-data]
 
 // [import: panel-art]
+import { prefetchMissed } from './art'
 
 // [import: more]
 
@@ -84,6 +85,8 @@ export async function featuresOnPlayer($: EngineInterface, look: PlayerLook): Pr
   // [player: panel-data]
 
   // [player: panel-art]
+  // Pictures the side panel asked for and lacked (after a reload, a failed fetch).
+  await prefetchMissed($)
 
   // [player: more]
 }

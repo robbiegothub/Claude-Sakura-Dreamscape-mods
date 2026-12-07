@@ -41,7 +41,11 @@ async function desk($: EngineInterface, args: string): Promise<string> {
   const [first = '', ...words] = args.trim().split(/\s+/).filter(Boolean)
   const verb = first.toLowerCase()
 
-  if (SETTINGS_VERBS.includes(verb)) {
+  // A word that is both a setting and a feature's (`/desk git`): on|off after
+  // it changes the setting; anything else is the feature's.
+  const isSwitch = /^(on|off|true|false|yes|no)$/i.test(words[0] ?? '')
+
+  if (SETTINGS_VERBS.includes(verb) && (isSwitch || !isFeatureDeskVerb(verb))) {
     return deskSettings($, verb, words)
   }
 

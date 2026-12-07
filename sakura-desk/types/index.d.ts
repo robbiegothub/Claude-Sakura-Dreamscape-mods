@@ -16,6 +16,31 @@ declare module 'claude-code' {
       // Features add their state below, each on its own line by its marker.
 
       // [state: git]
+      /**
+       * The git glance's last reads, for its hover line and `/desk git`:
+       * `status` from `git status` (null outside a repository or before the
+       * first read), `pr` the branch's open pull request and its checks.
+       */
+      git: Shaped<{
+        isRepo: boolean
+        status: {
+          /** null when detached */
+          branch: string | null
+          /** null before the first commit */
+          oid: string | null
+          upstream: string | null
+          ahead: number
+          behind: number
+          changed: number
+        } | null
+        pr: {
+          number: number
+          passed: number
+          running: number
+          /** The failing checks' names. */
+          failed: string[]
+        } | null
+      } | null>
 
       // [state: activity]
 

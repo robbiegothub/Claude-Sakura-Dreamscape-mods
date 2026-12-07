@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
 import type { Song } from '../types'
 import {
@@ -19,6 +20,7 @@ import {
   parseCallback,
   parseNowPlaying,
 } from '../hooks/spotify'
+import { isTokenSafe, keychainAddLine, schemeFor } from '../hooks/vault'
 
 const BAND = {
   plugin: 'sakura-spotify',
@@ -386,4 +388,220 @@ test('a sign-in from before the like button asks for /spotify-login again, sendi
 
   expect(asked.some(url => url.startsWith('PUT') && url.includes('/me/library'))).toBe(false)
   expect(toasts.some(text => text.includes('/spotify-login once more'))).toBe(true)
+})
+
+// ------------------------------------------------- the sign-in at rest
+
+/** The mod's store, in memory, readable by the test. */
+function memoryStore(on: Parameters<TestBody>[1], entries: Record<string, unknown>): Map<string, unknown> {
+  const kept = new Map(Object.entries(entries))
+
+  on('store.get', (_, e) => ({ value: kept.get(e.key) }))
+  on('store.set', (_, e) => {
+    kept.set(e.key, e.value)
+
+    return { value: undefined }
+  })
+  on('store.delete', (_, e) => {
+    kept.delete(e.key)
+
+    return { value: undefined }
+  })
+  on('store.keys', () => ({ value: [...kept.keys()] }))
+
+  return kept
+}
+
+type Ran = { argv: readonly string[]; stdin: string | undefined }
+
+/**
+ * A machine of the given kind with its secret store: `security` on Darwin,
+ * `secret-tool` on Linux, each keeping one item in memory. Every run is logged.
+ */
+function fakeMachine(on: Parameters<TestBody>[1], sysname: 'Darwin' | 'Linux', hasTool = true) {
+  const ran: Ran[] = []
+  const item: { secret: string | undefined } = { secret: undefined }
+  const ok = (stdout = '') => ({
+    value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
+  })
+  const fail = { value: { exitCode: 44, stdout: '', stderr: 'not found', isStdoutTruncated: false, isStderrTruncated: false } }
+
+  on('session.machine', () => ({
+    value: { sysname, release: '1.0', machine: 'arm64', packageManagers: [], runtimes: [] },
+  }))
+  on('process.run', (_, e) => {
+    ran.push({ argv: e.argv, stdin: e.init?.stdin })
+    const [tool, verb] = e.argv
+
+    if (!hasTool) {
+      throw new Error(`spawn ${tool} ENOENT`)
+    }
+
+    if (tool === 'security' && verb === '-i') {
+      const words = (e.init?.stdin ?? '').trim().split(/\s+/)
+      item.secret = words[0] === 'add-generic-password' ? words[words.indexOf('-w') + 1] : item.secret
+
+      return ok()
+    }
+
+    if ((tool === 'security' && verb === 'find-generic-password') || (tool === 'secret-tool' && verb === 'lookup')) {
+      return item.secret === undefined ? fail : ok(`${item.secret}\n`)
+    }
+
+    if ((tool === 'security' && verb === 'delete-generic-password') || (tool === 'secret-tool' && verb === 'clear')) {
+      const had = item.secret !== undefined
+      item.secret = undefined
+
+      return had ? ok() : fail
+    }
+
+    if (tool === 'secret-tool' && verb === 'store') {
+      item.secret = e.init?.stdin
+
+      return ok()
+    }
+
+    return fail
+  })
+
+  return { ran, item }
+}
+
+const CLIENT_ID = '0123456789abcdef0123456789abcdef'
+
+/** Runs `/<command> <args>` as typed at the prompt. */
+function runCommand($: Parameters<TestBody>[0], command: string, args = '') {
+  return $.command.run({ command, args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
+}
+const CALLBACK = 'http://127.0.0.1:8763/callback?code=fake-code&state=fake-state'
+
+/** Signs in through /spotify-login's second step, Spotify answering with `refresh`. */
+async function signIn($: Parameters<TestBody>[0], on: Parameters<TestBody>[1], refresh: string) {
+  const now = Date.parse('2026-12-07T12:00:00Z')
+  mock.clock(on, { now })
+  const kept = memoryStore(on, {
+    clientId: CLIENT_ID,
+    pending: { clientId: CLIENT_ID, verifier: 'v'.repeat(64), state: 'fake-state', at: now },
+  })
+
+  on('command.register', () => ({ value: { command: 'spotify' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('http.fetch', (_, e) =>
+    e.url.endsWith('/api/token')
+      ? json(200, { access_token: 'fake-access', refresh_token: refresh, expires_in: 3600, scope: 'user-library-modify' })
+      : json(204, null),
+  )
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const { text } = await runCommand($, 'spotify-login', CALLBACK)
+
+  return { kept, text: text ?? '' }
+}
+
+test('tokens are checked before any command text is built', () => {
+  expect(isTokenSafe('AQDfake-refresh_token.~123')).toBe(true)
+  expect(isTokenSafe('fake token')).toBe(false)
+  expect(isTokenSafe('fake"token')).toBe(false)
+  expect(isTokenSafe('fake\nadd-generic-password')).toBe(false)
+  expect(isTokenSafe('')).toBe(false)
+  expect(keychainAddLine('fake-refresh')).toBe(
+    'add-generic-password -U -s claude-sakura-spotify -a refresh-token -w fake-refresh\n',
+  )
+  expect(keychainAddLine('fake; delete-generic-password')).toBe(null)
+  expect(schemeFor('Windows_NT')).toBe('dpapi')
+  expect(schemeFor('Darwin')).toBe('keychain')
+  expect(schemeFor('Linux')).toBe('secret-service')
+})
+
+test('macOS: the sign-in goes to the login Keychain on stdin, never on the command line', async ($, on) => {
+  const mac = fakeMachine(on, 'Darwin')
+  const { kept, text } = await signIn($, on, 'fake-refresh-mac')
+
+  expect(text.includes('macOS login Keychain')).toBe(true)
+  expect(mac.item.secret).toBe('fake-refresh-mac')
+  // Written through `security -i`, the token in its standard input alone.
+  expect(mac.ran[0]?.argv).toEqual(['security', '-i'])
+  expect(mac.ran[0]?.stdin).toBe('add-generic-password -U -s claude-sakura-spotify -a refresh-token -w fake-refresh-mac\n')
+  // Then read back to check it landed.
+  expect(mac.ran[1]?.argv).toEqual(['security', 'find-generic-password', '-s', 'claude-sakura-spotify', '-a', 'refresh-token', '-w'])
+  expect(mac.ran.some(one => one.argv.some(arg => arg.includes('fake-refresh-mac')))).toBe(false)
+  // The mod's store keeps a marker, not the token.
+  const marker = kept.get('refresh') as { scheme?: string; stamp?: string }
+  expect(marker.scheme).toBe('keychain')
+  expect(JSON.stringify(marker).includes('fake-refresh-mac')).toBe(false)
+
+  const status = await runCommand($, 'spotify')
+  expect((status.text ?? '').includes('stored, encrypted in the macOS login Keychain')).toBe(true)
+
+  // Sign-out deletes the Keychain item too.
+  await runCommand($, 'spotify-logout')
+  expect(mac.ran.at(-1)?.argv).toEqual(['security', 'delete-generic-password', '-s', 'claude-sakura-spotify', '-a', 'refresh-token'])
+  expect(mac.item.secret).toBe(undefined)
+  expect(kept.has('refresh')).toBe(false)
+})
+
+test('macOS: a later session reads the token back from the Keychain', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.parse('2026-12-07T12:00:00Z') })
+  const mac = fakeMachine(on, 'Darwin')
+  mac.item.secret = 'fake-refresh-kept'
+  memoryStore(on, { clientId: CLIENT_ID, refresh: { scheme: 'keychain', stamp: 'fake-stamp' } })
+  const bodies: string[] = []
+
+  on('command.register', () => ({ value: { command: 'spotify' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('http.fetch', (_, e) => {
+    bodies.push(String(e.init?.body ?? ''))
+
+    return e.url.endsWith('/api/token') ? json(200, { access_token: 'fake-access', expires_in: 3600 }) : json(204, null)
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(2_000)
+  const status = await runCommand($, 'spotify')
+
+  expect(mac.ran.some(one => one.argv[1] === 'find-generic-password')).toBe(true)
+  expect(bodies.some(body => body.includes('refresh_token=fake-refresh-kept'))).toBe(true)
+  expect((status.text ?? '').includes('Keychain')).toBe(true)
+})
+
+test('Linux: libsecret stores from stdin, reads back, and sign-out clears it', async ($, on) => {
+  const linux = fakeMachine(on, 'Linux')
+  const { kept, text } = await signIn($, on, 'fake-refresh-linux')
+
+  expect(text.includes('libsecret')).toBe(true)
+  expect(linux.ran[0]?.argv).toEqual([
+    'secret-tool',
+    'store',
+    '--label=Claude sakura-spotify sign-in',
+    'service',
+    'claude-sakura-spotify',
+    'account',
+    'refresh-token',
+  ])
+  expect(linux.ran[0]?.stdin).toBe('fake-refresh-linux')
+  expect(linux.ran[1]?.argv).toEqual(['secret-tool', 'lookup', 'service', 'claude-sakura-spotify', 'account', 'refresh-token'])
+  expect(linux.ran.some(one => one.argv.some(arg => arg.includes('fake-refresh-linux')))).toBe(false)
+  expect((kept.get('refresh') as { scheme?: string }).scheme).toBe('secret-service')
+
+  await runCommand($, 'spotify-logout')
+  expect(linux.ran.at(-1)?.argv).toEqual(['secret-tool', 'clear', 'service', 'claude-sakura-spotify', 'account', 'refresh-token'])
+  expect(linux.item.secret).toBe(undefined)
+})
+
+test('no secret store, or an odd token: memory only, as before', async ($, on) => {
+  const mac = fakeMachine(on, 'Darwin', false)
+  const { kept, text } = await signIn($, on, 'fake-refresh-mac')
+
+  expect(text.includes('kept in memory only')).toBe(true)
+  expect(kept.has('refresh')).toBe(false)
+  expect(mac.ran.length > 0).toBe(true)
+})
+
+test('a token with characters outside the URL-safe set never reaches security', async ($, on) => {
+  const mac = fakeMachine(on, 'Darwin')
+  const { kept, text } = await signIn($, on, 'fake refresh; rm')
+
+  expect(text.includes('kept in memory only')).toBe(true)
+  expect(kept.has('refresh')).toBe(false)
+  expect(mac.ran.some(one => one.argv[0] === 'security' && one.argv[1] === '-i')).toBe(false)
 })

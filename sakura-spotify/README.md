@@ -12,12 +12,18 @@ Shows what's playing on Spotify in a quiet band above the prompt (`♪ drifting 
 ## Commands
 
 - `/spotify-login`: sign in (again); the Client ID is remembered.
-- `/spotify-logout`: disconnect and delete the stored sign-in.
+- `/spotify-logout`: disconnect and delete the stored sign-in (from the Keychain or keyring too).
 - `/spotify`: connection, song, next poll and where the sign-in is kept.
 
 ## What it keeps, and where
 
-- The refresh token is encrypted with Windows DPAPI for your account and kept in this mod's store under your Claude config folder, never in the mod's own folder. The access token is held in memory only.
+- The refresh token is kept in your system's own secret store, so you stay signed in across sessions:
+  - **Windows:** encrypted with DPAPI for your account, and the encrypted blob kept in this mod's store under your Claude config folder, never in the mod's own folder.
+  - **macOS:** a generic password in your login Keychain (service `claude-sakura-spotify`, account `refresh-token`), written with the `security` tool.
+  - **Linux:** an item in your keyring through libsecret's `secret-tool` (attributes `service claude-sakura-spotify`, `account refresh-token`). Needs `secret-tool` installed (often the `libsecret-tools` package) and a running keyring such as GNOME Keyring or KWallet.
+
+  On macOS and Linux the mod's store holds only a marker saying where the token is. The token is always handed to these tools on standard input, never on a command line where other programs could see it, and it is read back once to check it was saved. If the tool is missing or refuses, the token is held in memory for that session only and you sign in again next time. `/spotify-logout` deletes it everywhere, Keychain or keyring item included.
+- The access token is held in memory only.
 - It polls gently: every 15 s at most while a song plays (sooner only as a song ends), 30 s paused, 1–2 min when nothing plays, backing off to 5 min when offline, and as long as Spotify asks when it rate-limits.
 - The ♡ adds the song to your Liked Songs (no Premium needed); liked songs show a ♥. A sign-in made before the like button existed needs `/spotify-login` once more, to grant the library permission.
 - Pause, skip and volume need Spotify Premium. Without it, the buttons hide after the first try and the band just shows the song. Some devices (many phones and speakers) refuse outside volume changes; the bars then hide.

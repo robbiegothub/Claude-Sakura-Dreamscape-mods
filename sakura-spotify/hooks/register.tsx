@@ -28,7 +28,8 @@ import {
   VOLUME_GLYPHS,
   VOLUME_STEPS,
 } from './spotify'
-import { isSealed, seal, unseal } from './vault'
+import type { Sealed } from './vault'
+import { isSealed, keyOf, seal, unseal, whereKept, wipe } from './vault'
 
 const SIGNED_OUT: Playback = { status: 'signed-out', canControl: true }
 
@@ -47,9 +48,10 @@ type Pending = { clientId: string; verifier: string; state: string; at: number }
 const PENDING_FOR = 15 * 60_000
 
 // Memory only: the access token never reaches disk, and the refresh token is
-// held here unsealed only while this copy of the module runs.
+// held here unsealed only while this copy of the module runs. `key` is the
+// stored blob or marker stamp it was read under (null: kept in memory only).
 let access: { token: string; expiresAt: number } | undefined
-let refresh: { token: string; blob: string | null } | undefined
+let refresh: { token: string; key: string | null } | undefined
 let timer: { cancel: () => void } | undefined
 let nextAt = 0
 let isPolling = false
@@ -113,40 +115,47 @@ async function refreshToken($: EngineInterface): Promise<string | undefined> {
 
   if (!isSealed(stored)) {
     // Nothing sealed on disk: a token kept in memory only, or none.
-    return refresh?.blob === null ? refresh.token : undefined
+    return refresh?.key === null ? refresh.token : undefined
   }
 
-  if (refresh?.blob === stored.blob) {
+  if (refresh?.key === keyOf(stored)) {
     return refresh.token
   }
 
   const token = await unseal($, stored)
-  refresh = token === null ? undefined : { token, blob: stored.blob }
+  refresh = token === null ? undefined : { token, key: keyOf(stored) }
 
   return token ?? undefined
 }
 
-/** Keeps a new refresh token: sealed in the store, or in memory where it can't be sealed. */
-async function keepRefresh($: EngineInterface, token: string): Promise<boolean> {
+/**
+ * Keeps a new refresh token: in the system's secret store, with the blob or a
+ * marker in the mod's store; or in memory where no secret store works (null).
+ */
+async function keepRefresh($: EngineInterface, token: string): Promise<Sealed | null> {
   const sealed = await seal($, token)
 
   if (sealed === null) {
-    refresh = { token, blob: null }
+    refresh = { token, key: null }
     await $.store.delete('refresh')
 
-    return false
+    return null
   }
 
   await $.store.set('refresh', sealed)
-  refresh = { token, blob: sealed.blob }
+  refresh = { token, key: keyOf(sealed) }
 
-  return true
+  return sealed
 }
 
+/** Drops the sign-in: from memory, from the mod's store and from the Keychain or keyring. */
 async function forget($: EngineInterface): Promise<void> {
+  const stored = await $.store.get('refresh')
+
   access = undefined
   refresh = undefined
   await $.store.delete('refresh')
+  await wipe($, isSealed(stored) ? stored : undefined)
 }
 
 type NoToken = { fail: 'signed-out' | 'offline' | 'refused'; detail?: string }
@@ -207,7 +216,7 @@ async function accessToken($: EngineInterface): Promise<string | NoToken> {
     if (why.startsWith('invalid_grant') && attempt === 0) {
       const stored = await $.store.get('refresh')
 
-      if (isSealed(stored) && stored.blob !== refresh?.blob) {
+      if (isSealed(stored) && keyOf(stored) !== refresh?.key) {
         continue
       }
     }
@@ -423,15 +432,21 @@ async function finishSignIn($: EngineInterface, args: string): Promise<string> {
   access = { token: tokens.access, expiresAt: now + tokens.expiresIn * 1000 }
   await keepScopes($, tokens.scope)
   likedFor = undefined
-  const isSealedOnDisk = await keepRefresh($, tokens.refresh)
+  const kept = await keepRefresh($, tokens.refresh)
   await setPlayback($, { status: 'idle', canControl: (tokens.scope ?? '').includes('user-modify-playback-state') })
   idleStreak = 0
   offlineStreak = 0
   schedule($, 200)
 
-  return isSealedOnDisk
-    ? '♪ Connected to Spotify. The sign-in is kept encrypted for your Windows account; /spotify-logout removes it.'
+  return kept !== null
+    ? `♪ Connected to Spotify. The sign-in is kept ${KEPT_FOR[kept.scheme]}; /spotify-logout removes it.`
     : '♪ Connected to Spotify for this session. The sign-in could not be encrypted here, so it is kept in memory only and you will sign in again next session.'
+}
+
+const KEPT_FOR: Record<Sealed['scheme'], string> = {
+  dpapi: 'encrypted for your Windows account',
+  keychain: 'in your macOS login Keychain',
+  'secret-service': 'in your system keyring (libsecret)',
 }
 
 // ------------------------------------------------------------------- like
@@ -908,7 +923,7 @@ export const register: Register = on => {
     lines.push(
       `next look ${timer === undefined ? 'none scheduled' : `in ${Math.max(0, Math.round((nextAt - clock) / 1000))}s`}`,
       `controls  ${pb.canControl ? 'pause and skip on hover' : 'off (Premium or permission missing)'}`,
-      `sign-in   ${isSealed(stored) ? 'stored, encrypted with Windows DPAPI' : refresh !== undefined ? 'in memory for this session only' : 'none'}`,
+      `sign-in   ${isSealed(stored) ? `stored, ${whereKept(stored)}` : refresh !== undefined ? 'in memory for this session only' : 'none'}`,
       `client ID ${(await clientIdOf($)) === undefined ? 'not set' : 'set'}`,
     )
 

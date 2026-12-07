@@ -20,6 +20,7 @@ import { checkLiked } from './like'
 import { SETTINGS_VERBS, spSettings } from './settings-words'
 
 // [import: queue]
+import { readQueueOnce, spQueue, upNextPiece } from './queue'
 
 // [import: seek]
 import { prevPiece, seekLine, spPrev, spSeek } from './seek'
@@ -68,6 +69,8 @@ export async function featuresOnPlayer($: EngineInterface, look: PlayerLook): Pr
   // [player: settings]
 
   // [player: queue]
+  // What plays next, read once per song.
+  await readQueueOnce($, look)
 
   // [player: seek]
 
@@ -100,6 +103,8 @@ export async function featuresSp($: EngineInterface, verb: string, words: string
       return spSettings($, verb, words)
 
     // [sp: queue]
+    case 'queue':
+      return spQueue($, words)
 
     // [sp: seek]
     case 'prev':
@@ -148,6 +153,7 @@ export function isFeatureVerb(verb: string): boolean {
     ...SETTINGS_VERBS,
 
     // [verbs: queue]
+    'queue',
 
     // [verbs: seek]
     'prev',
@@ -181,6 +187,7 @@ export function featuresSpUsages(): string[] {
     'settings',
 
     // [usage: queue]
+    'queue <song>',
 
     // [usage: seek]
     'prev',
@@ -223,6 +230,7 @@ export async function featuresBand($: EngineInterface, slot: BandSlot, ctx: Band
 
   if (slot === 'hover-line') {
     // [hover-line: queue]
+    drawn.push(await upNextPiece($, ctx))
 
     // [hover-line: seek]
     drawn.push(await seekLine($, ctx))

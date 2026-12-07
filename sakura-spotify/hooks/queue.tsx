@@ -18,8 +18,8 @@ const queue = atom({ plugin: 'sakura-spotify', key: 'queue' } as const, null, { 
 /** How many of the queue's items are kept: the queue answer can run to twenty or more. */
 export const UP_NEXT_COUNT = 5
 
-/** Search results asked for. Spotify's limit is 0 to 10 since February 2026 (default 5). */
-export const SEARCH_LIMIT = 5
+/** Search results asked for: all Spotify gives (0 to 10 since February 2026), to pick the best from. */
+export const SEARCH_LIMIT = 10
 
 /** How many `/sp queue` lists. */
 export const LIST_COUNT = 5
@@ -133,24 +133,90 @@ export function parseQueue(text: string, forSong: string, at: number, count = UP
   return { forSong, items, at }
 }
 
-/** The best match from a track search (Spotify ranks it first); null for none. */
-export function parseSearch(text: string): Track | null {
+/** Shorthand people type, read as the word it stands for, on both sides of a match. */
+const SHORTHAND: Readonly<Record<string, string>> = {
+  u: 'you',
+  ya: 'you',
+  ur: 'your',
+  r: 'are',
+  n: 'and',
+  '&': 'and',
+  luv: 'love',
+  tho: 'though',
+  cuz: 'because',
+  coz: 'because',
+  b4: 'before',
+}
+
+/**
+ * The words of a title, an artist or what was typed, as a match compares
+ * them: lowercase, accents and apostrophes gone (`I'm` is `im`, `Adéla` is
+ * `adela`), other marks as spaces, shorthand read in full (`u` is `you`).
+ */
+export function wordsOf(text: string): string[] {
+  return text
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/['`‘’]/g, '')
+    .replace(/&/g, ' & ')
+    .split(/[^\p{L}\p{N}&]+/u)
+    .filter(Boolean)
+    .map(word => SHORTHAND[word] ?? word)
+}
+
+/**
+ * How well a track answers what was typed: mostly how many of the typed
+ * words its title and artist hold, then how much of its title those words
+ * cover, so `if you think im lovely` finds “if u think i'm lovely”, not a
+ * song that only shares a word or two. An exact title counts most.
+ */
+export function matchScore(typed: readonly string[], track: Pick<Track, 'title' | 'artist'>): number {
+  if (typed.length === 0) {
+    return 0
+  }
+
+  const title = wordsOf(track.title)
+  const named = new Set([...title, ...wordsOf(track.artist)])
+  const found = typed.filter(word => named.has(word)).length
+  const typedSet = new Set(typed)
+  const covered = title.length === 0 ? 0 : title.filter(word => typedSet.has(word)).length / title.length
+  const isExact = title.join(' ') === typed.join(' ')
+
+  return (found / typed.length) * 2 + covered + (isExact ? 1 : 0)
+}
+
+/**
+ * The best match from a track search: the track whose title and artist best
+ * answer `typed` (Spotify's own order breaks ties), or Spotify's first where
+ * nothing was typed to compare; null for none.
+ */
+export function parseSearch(text: string, typed = ''): Track | null {
+  let items: unknown[]
+
   try {
     const body = JSON.parse(text) as { tracks?: { items?: unknown } }
-    const items = Array.isArray(body?.tracks?.items) ? (body.tracks.items as unknown[]) : []
-
-    for (const value of items) {
-      const track = trackOf(value)
-
-      if (track !== null) {
-        return track
-      }
-    }
-
-    return null
+    items = Array.isArray(body?.tracks?.items) ? (body.tracks.items as unknown[]) : []
   } catch {
     return null
   }
+
+  const words = wordsOf(typed)
+  let best: Track | null = null
+  let bestScore = -1
+
+  for (const value of items) {
+    const track = trackOf(value)
+    const score = track === null ? -1 : matchScore(words, track)
+
+    // Strictly better only: an equal score keeps Spotify's earlier pick.
+    if (track !== null && score > bestScore) {
+      best = track
+      bestScore = score
+    }
+  }
+
+  return best
 }
 
 /** The search address for what was typed after `/sp queue`; null for nothing typed. */
@@ -297,7 +363,7 @@ export async function spQueue($: EngineInterface, words: readonly string[]): Pro
     return quickLine(search.outcome, '')
   }
 
-  const best = parseSearch(search.res.text)
+  const best = parseSearch(search.res.text, words.join(' '))
 
   if (best === null) {
     return `♪ No song found for “${words.join(' ').trim()}”.`

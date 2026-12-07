@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { nameOf, parseQueue, parseSearch, queueList, searchPath, smallestImage, trackOf, upNextLine } from '../hooks/queue'
+import { matchScore, nameOf, parseQueue, parseSearch, queueList, searchPath, smallestImage, trackOf, upNextLine, wordsOf } from '../hooks/queue'
 
 import type { Engine, On } from './kit'
 import { BAND, CLIENT_ID, json, looks, runCommand, TRACK } from './kit'
@@ -101,7 +101,7 @@ test('search: the first track is the best match; the address keeps Spotify’s l
   expect(parseSearch('nope')).toBe(null)
   expect(searchPath([])).toBe(null)
   expect(searchPath(['  '])).toBe(null)
-  expect(searchPath(['moonlit', 'lanterns&co'])).toBe('search?q=moonlit%20lanterns%26co&type=track&limit=5')
+  expect(searchPath(['moonlit', 'lanterns&co'])).toBe('search?q=moonlit%20lanterns%26co&type=track&limit=10')
 })
 
 // -------------------------------------------------------------- sessions
@@ -242,7 +242,7 @@ test('/sp queue <song> searches, queues the best match, and reads the queue agai
   const search = asked.findIndex(one => one.startsWith('GET https://api.spotify.com/v1/search?'))
   const add = asked.indexOf('POST https://api.spotify.com/v1/me/player/queue?uri=spotify%3Atrack%3As1')
 
-  expect(asked[search]).toBe('GET https://api.spotify.com/v1/search?q=Moonlit%20Lanterns&type=track&limit=5')
+  expect(asked[search]).toBe('GET https://api.spotify.com/v1/search?q=Moonlit%20Lanterns&type=track&limit=10')
   expect(add > search).toBe(true)
   expect(queueReads(asked)).toBe(before + 1)
 })
@@ -300,4 +300,43 @@ test('/sp help lists queue', async ($, on) => {
   const { sp } = await queueSession($, on)
 
   expect((await sp('help'))?.includes('queue <song>')).toBe(true)
+})
+
+/** A search answer with these titles and artists, in Spotify's order. */
+const found = (...songs: [string, string][]) =>
+  JSON.stringify({
+    tracks: {
+      items: songs.map(([name, artist], i) => ({
+        type: 'track',
+        id: `t${i}`,
+        uri: `spotify:track:t${i}`,
+        name,
+        duration_ms: 180_000,
+        artists: [{ name: artist }],
+        album: { images: [] },
+      })),
+    },
+  })
+
+test('what was typed is read as words: case, accents, apostrophes and shorthand set aside', () => {
+  expect(wordsOf("if u think i'm lovely")).toEqual(['if', 'you', 'think', 'im', 'lovely'])
+  expect(wordsOf('If You Think I’m Lovely')).toEqual(['if', 'you', 'think', 'im', 'lovely'])
+  expect(wordsOf('Adéla & the Lanterns')).toEqual(['adela', 'and', 'the', 'lanterns'])
+  expect(wordsOf('  ')).toEqual([])
+})
+
+test('/sp queue picks the song that matches the words, not just Spotify’s first', () => {
+  // Spotify ranks a song that shares one word first; the asked-for one is third.
+  const answer = found(['Broken', 'Paper Lanterns'], ['Think Twice', 'Mossy Bank'], ["if u think i'm lovely", 'Hanami Duo'])
+
+  expect(parseSearch(answer, 'if you think im lovely')?.uri).toBe('spotify:track:t2')
+  // The artist's name counts too.
+  expect(parseSearch(found(['Lovely', 'Aoi'], ['Lovely', 'Sora']), 'lovely sora')?.uri).toBe('spotify:track:t1')
+  // A tie keeps Spotify's order.
+  expect(parseSearch(found(['Lovely', 'Aoi'], ['Lovely', 'Sora']), 'lovely')?.uri).toBe('spotify:track:t0')
+  // Nothing typed to compare, or nothing matching: Spotify's first.
+  expect(parseSearch(answer)?.uri).toBe('spotify:track:t0')
+  expect(parseSearch(answer, 'zzz')?.uri).toBe('spotify:track:t0')
+  // An exact title beats one that only holds the words.
+  expect(matchScore(['lovely'], { title: 'Lovely', artist: 'x' }) > matchScore(['lovely'], { title: 'Lovely Days Ahead', artist: 'x' })).toBe(true)
 })

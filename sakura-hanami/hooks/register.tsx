@@ -18,6 +18,7 @@ import {
 import { LOOK, PLAIN_LOOK, problems, SCENE } from './palette'
 import { sceneAlt, sceneSvg } from './scene'
 import type { Boat } from './scene'
+import { settingsOf } from './settings'
 
 const PLUGIN = 'sakura-hanami'
 const FRESH: SceneKey = { stage: 0, sun: null, lanterns: null, form: 'other' }
@@ -148,7 +149,10 @@ function logError($: EngineInterface, error: unknown): void {
   $.ui.log(`sakura-hanami: ${String(error)}`)
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  // From the `/plugin` config menu; a change there loads the module again.
+  const settings = settingsOf(options)
+
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
@@ -216,11 +220,16 @@ export const register: Register = on => {
     const mood = typeof playing?.mood === 'number' ? playing.mood : null
     const ship = playing === null ? null : boatOf(playing, await $.clock.now())
 
-    return <Svg source={sceneSvg(key, mood, ship)} alt={sceneAlt(key, mood, ship)} />
+    return <Svg source={sceneSvg(key, mood, ship, settings)} alt={sceneAlt(key, mood, ship, settings)} />
   })
 
-  // The Engawa strip above the prompt; its exact figures show on hover.
+  // The Engawa strip above the prompt; its exact figures show on hover. Hidden
+  // or with no readings yet, what joins its row (sakura-spotify) still draws.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (!settings.strip) {
+      return next(e)
+    }
+
     const last = await read($, readings)
 
     if (e.props.hasSurvey || last === null) {

@@ -1,6 +1,39 @@
 {
   "name": "sakura-hanami",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A pastel sakura dreamscape: the branch blooms with context, the sun and festival lanterns track usage limits, a paper slip names the model, all through soft haze and slow light",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "grain": {
+      "type": "boolean",
+      "title": "Film grain",
+      "description": "A faint film grain over the scene",
+      "default": true
+    },
+    "bokeh": {
+      "type": "boolean",
+      "title": "Bokeh",
+      "description": "Soft circles of light rising through the scene",
+      "default": true
+    },
+    "boat": {
+      "type": "boolean",
+      "title": "Paper boat",
+      "description": "The paper boat that carries the sakura-spotify song across the water",
+      "default": true
+    },
+    "motion": {
+      "type": "string",
+      "title": "Motion",
+      "description": "gentle: petals fall, clouds and mist drift, bokeh rise, the wheel turns, the water shimmers. still: all of that rests in place",
+      "options": ["gentle", "still"],
+      "default": "gentle"
+    },
+    "strip": {
+      "type": "boolean",
+      "title": "Engawa strip",
+      "description": "The strip above the prompt: model, context, sky and lanterns",
+      "default": true
+    }
+  }
 }

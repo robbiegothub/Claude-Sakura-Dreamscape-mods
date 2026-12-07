@@ -1,6 +1,11 @@
 import type { Form, SceneKey, Stage } from '../types'
 
 import { FORM_NAMES, STAGE_NAMES } from './metrics'
+import { DEFAULTS } from './settings'
+import type { Settings } from './settings'
+
+/** The settings the backdrop reads. */
+export type SceneOptions = Pick<Settings, 'grain' | 'bokeh' | 'boat' | 'motion'>
 
 // The Hanami backdrop as a dream of one: low contrast, soft pastels, haze and
 // slow light. Layers pinned to the window's edges so a change of width (the
@@ -737,7 +742,10 @@ const linear = (id: string, stops: readonly (readonly [number, string])[]): stri
 const radial = (id: string, stops: readonly (readonly [number, string])[], at = ''): string =>
   `<radialGradient id="${id}"${at}>${stops.map(([o, cls]) => `<stop offset="${o}" class="${cls}"/>`).join('')}</radialGradient>`
 
-const DEFS =
+const GRAIN_TILE = grainTile()
+
+// The shared pieces but the grain's tile, which comes last when it is on.
+const DEFS_OPEN =
   '<defs>' +
   `<path id="pt" d="${PETAL}" fill="currentColor" class="pe" stroke-width="0.6"/>` +
   '<g id="fl">' +
@@ -769,9 +777,12 @@ const DEFS =
   radial('bglow', [[0, 'g1'], [1, 'g0']]) +
   radial('bleedl', [[0, 'e1'], [1, 'e0']], ' cx="0" cy="0" r="0.8"') +
   radial('bleedr', [[0, 'e1'], [1, 'e0']], ' cx="1" cy="0" r="0.6"') +
-  `<clipPath id="wclip"><rect x="-80" y="${WATER_Y}" width="2560" height="140"/></clipPath>` +
-  grainTile() +
-  '</defs>'
+  `<clipPath id="wclip"><rect x="-80" y="${WATER_Y}" width="2560" height="140"/></clipPath>`
+
+// With motion `still`, what drifts, turns and breathes rests where its plain
+// markup puts it: clouds and mist at their middle, the wheel upright, the
+// bokeh and the shimmer at a soft middle opacity. Falling petals are left out.
+const STILL = '.drift,.mist,.spin,.bo,.shim{animation:none}'
 
 // The sky by the sun's step, morning to sunset, top to the horizon: a pale
 // blue that settles through lavender into dawn pink, warmer as the day ends.
@@ -802,7 +813,7 @@ const GLOW_REST = { light: '#FAD8E1', dark: '#6A4864' } as const
 
 export const MOOD_COUNT = GLOW_LIGHT.length
 
-function style(step: number | null, mood: number | null): string {
+function style(step: number | null, mood: number | null, isStill: boolean): string {
   const [a, b, c] = SKY_LIGHT[step ?? 0] ?? SKY_LIGHT[0]!
   const [da, db, dc] = SKY_DARK[step ?? 0] ?? SKY_DARK[0]!
   const glow = mood === null ? GLOW_REST.light : GLOW_LIGHT[mood % MOOD_COUNT]!
@@ -897,6 +908,7 @@ function style(step: number | null, mood: number | null): string {
     '.slip-lav{fill:#D8CFE4}.slip-sky{fill:#CCDAE6}.slip-cream{fill:#E6DDE2}.slip-gold{fill:#DFD1B0}.rod{fill:#A87486}' +
     '.bh{fill:#D8CED7}.bp{fill:#E6DEE4}.bs{fill:#B3A6B8}.bh,.bp,.bs{stroke:#8E80A0}.wake{stroke:#9C8DBE;stroke-opacity:0.45}.bt{fill:#CDBFD8;fill-opacity:0.75}' +
     '}' +
+    (isStill ? STILL : '') +
     '</style>'
   )
 }
@@ -905,14 +917,24 @@ function style(step: number | null, mood: number | null): string {
  * The backdrop for a scene key. `mood`, while a song plays, tints the light
  * on the horizon and behind the blossoms; `ship`, the song's paper boat on
  * the water. A song just begun also sends one slow gust of petals.
+ * `options`, the person's settings: grain, bokeh, the boat and motion.
  */
-export function sceneSvg(key: SceneKey, mood: number | null = null, ship: Boat | null = null): string {
-  const isGust = mood !== null && (ship === null || ship.elapsedMs < 20_000)
+export function sceneSvg(
+  key: SceneKey,
+  mood: number | null = null,
+  ship: Boat | null = null,
+  options: SceneOptions = DEFAULTS,
+): string {
+  const isStill = options.motion === 'still'
+  const isGust = !isStill && mood !== null && (ship === null || ship.elapsedMs < 20_000)
+  const sailing = options.boat ? ship : null
 
   return (
     '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">' +
-    style(key.sun, mood) +
-    DEFS +
+    style(key.sun, mood, isStill) +
+    DEFS_OPEN +
+    (options.grain ? GRAIN_TILE : '') +
+    '</defs>' +
     '<rect width="100%" height="100%" fill="url(#sky)"/>' +
     '<svg x="0" y="0" width="100%" height="100%" viewBox="0 0 800 1000" preserveAspectRatio="xMinYMin meet" overflow="visible">' +
     clouds() +
@@ -922,28 +944,36 @@ export function sceneSvg(key: SceneKey, mood: number | null = null, ship: Boat |
     '<svg x="0" y="52%" width="100%" height="48%" viewBox="0 0 2400 480" preserveAspectRatio="xMidYMax slice">' +
     HORIZON_STILL +
     floating(key.stage) +
-    (ship === null ? '' : boat(ship)) +
+    (sailing === null ? '' : boat(sailing)) +
     '</svg>' +
     '<rect width="100%" height="100%" fill="url(#bleedl)"/>' +
     '<rect width="100%" height="100%" fill="url(#bleedr)"/>' +
-    '<svg x="0" y="0" width="100%" height="100%" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice">' +
-    BOKEH +
-    '</svg>' +
+    (options.bokeh
+      ? '<svg x="0" y="0" width="100%" height="100%" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice">' +
+        BOKEH +
+        '</svg>'
+      : '') +
     '<svg x="0" y="0" width="100%" height="100%" viewBox="0 0 800 1000" preserveAspectRatio="xMaxYMin meet" overflow="visible">' +
     '<ellipse cx="560" cy="180" rx="340" ry="220" fill="url(#bglow)" opacity="0.7"/>' +
     BRANCH.bark +
     BRANCH.marks +
     blossoms(key.stage) +
     slip(key.form) +
-    drifting(FALLING[key.stage], 29, false) +
+    (isStill ? '' : drifting(FALLING[key.stage], 29, false)) +
     (isGust && mood !== null ? drifting(5, 131 + mood, true) : '') +
     '</svg>' +
-    '<rect class="grain" width="100%" height="100%" fill="url(#grain)"/>' +
+    (options.grain ? '<rect class="grain" width="100%" height="100%" fill="url(#grain)"/>' : '') +
     '</svg>'
   )
 }
 
-export function sceneAlt(key: SceneKey, mood: number | null = null, ship: Boat | null = null): string {
+export function sceneAlt(
+  key: SceneKey,
+  mood: number | null = null,
+  sailing: Boat | null = null,
+  options: SceneOptions = DEFAULTS,
+): string {
+  const ship = options.boat ? sailing : null
   const sky =
     key.sun === null
       ? 'a pale dawn sky'

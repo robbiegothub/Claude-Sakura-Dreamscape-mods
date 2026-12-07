@@ -1,7 +1,10 @@
 import { expect, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 
 import { sceneOf, stageOf, stripOf } from '../hooks/metrics'
 import { boatLabel, MOOD_COUNT, sceneSvg } from '../hooks/scene'
+import type { Boat, SceneOptions } from '../hooks/scene'
+import { DEFAULTS, settingsOf } from '../hooks/settings'
 import type { Readings, SceneSong } from '../types'
 
 const BAND = {
@@ -142,6 +145,172 @@ test('the band leaves room for what joins its row', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /🎐/ })) !== undefined).toBe(true)
   expect((await ui.find({ type: 'Text', text: /drifting by/ }))?.text).toBe(' │ ♪ drifting by: Hanami Dream')
   await ui.unmount()
+})
+
+// ------------------------------------------------------------------ settings
+
+const SHIP: Boat = { label: 'x'.repeat(44), durationMs: 200_000, elapsedMs: 10_000, isPlaying: true }
+
+const EVERY_SETTING: SceneOptions[] = [true, false].flatMap(grain =>
+  [true, false].flatMap(bokeh =>
+    [true, false].flatMap(boat =>
+      (['gentle', 'still'] as const).map(motion => ({ grain, bokeh, boat, motion })),
+    ),
+  ),
+)
+
+/** The backdrop as the engine draws it, with a song from sakura-spotify playing. */
+async function drawBackdrop($: Engine): Promise<string> {
+  const ui = await $.ui.mount({
+    plugin: 'sakura-hanami',
+    component: 'Backdrop',
+    requestId: 'backdrop',
+    surface: 'desktop',
+    props: { plugin: 'sakura-hanami', scene: 'hanami', glass: { blur: 20, opacity: 0.8 } },
+  })
+  const svg = await ui.find({ type: 'Svg' })
+  await ui.unmount()
+
+  return String(svg?.props.source ?? '')
+}
+
+const NOW = Date.parse('2026-12-07T12:00:00Z')
+const PLAYING: SceneSong = {
+  id: 'track-1',
+  title: 'Hanami Dream',
+  artist: 'Aoi',
+  mood: 2,
+  durationMs: 200_000,
+  progressMs: 10_000,
+  at: NOW,
+  isPlaying: true,
+}
+const AT_REST = { stage: 0, sun: null, lanterns: null, form: 'other' } as const
+const AS_DRAWN: Boat = { label: 'Hanami Dream — Aoi', durationMs: 200_000, elapsedMs: 10_000, isPlaying: true }
+
+test('every scene stays under the size limit with every setting', () => {
+  for (const options of EVERY_SETTING) {
+    for (const stage of [0, 1, 2, 3, 4, 5] as const) {
+      for (const form of ['haiku', 'sonnet', 'opus', 'fable', 'other'] as const) {
+        for (const mood of [null, 0, MOOD_COUNT - 1]) {
+          for (const ship of [null, SHIP]) {
+            const svg = sceneSvg({ stage, sun: 4, lanterns: 3, form }, mood, ship, options)
+            expect(svg.length < 50_000).toBe(true)
+            expect(svg.includes('<image')).toBe(false)
+            expect(svg.includes('<filter')).toBe(false)
+          }
+        }
+      }
+    }
+  }
+})
+
+test('the settings default to today’s look', () => {
+  expect(settingsOf({})).toEqual(DEFAULTS)
+  expect(settingsOf({ motion: 'restless', grain: 'yes' })).toEqual(DEFAULTS)
+  expect(DEFAULTS).toEqual({ grain: true, bokeh: true, boat: true, motion: 'gentle', strip: true })
+
+  for (const stage of [0, 3, 5] as const) {
+    const key = { stage, sun: 2, lanterns: 4, form: 'haiku' } as const
+    expect(sceneSvg(key, 1, SHIP, DEFAULTS) === sceneSvg(key, 1, SHIP)).toBe(true)
+    expect(sceneSvg(key, null, null, DEFAULTS) === sceneSvg(key)).toBe(true)
+  }
+})
+
+for (const [name, options] of [
+  ['with no settings stored', undefined],
+  ['with the defaults stored', { grain: true, bokeh: true, boat: true, motion: 'gentle', strip: true }],
+] as const) {
+  test(`the backdrop ${name} draws the default scene`, options === undefined ? {} : { options }, async ($, on) => {
+    on('clock.now', () => ({ value: NOW }))
+    on('state.get', (_, e) =>
+      e.plugin === 'sakura-spotify'
+        ? { value: { value: { shape: 'song-2', value: PLAYING }, version: 1 } }
+        : { value: { value: undefined, version: 0 } },
+    )
+
+    expect((await drawBackdrop($)) === sceneSvg(AT_REST, 2, AS_DRAWN)).toBe(true)
+  })
+}
+
+test('each setting changes only its own part of the scene', () => {
+  const key = { stage: 4, sun: 2, lanterns: 3, form: 'opus' } as const
+  const all = sceneSvg(key, 2, SHIP)
+
+  for (const part of ['id="grain"', 'class="grain"', 'class="bo"', 'class="sail"', 'class="fa"', ' gust"']) {
+    expect(all.includes(part)).toBe(true)
+  }
+
+  const noGrain = sceneSvg(key, 2, SHIP, { ...DEFAULTS, grain: false })
+  expect(noGrain.includes('id="grain"')).toBe(false)
+  expect(noGrain.includes('class="grain"')).toBe(false)
+  expect(noGrain.includes('class="bo"')).toBe(true)
+
+  const noBokeh = sceneSvg(key, 2, SHIP, { ...DEFAULTS, bokeh: false })
+  expect(noBokeh.includes('class="bo"')).toBe(false)
+  expect(noBokeh.includes('class="grain"')).toBe(true)
+
+  // No boat, but the song still tints the light and sends its gust.
+  const noBoat = sceneSvg(key, 2, SHIP, { ...DEFAULTS, boat: false })
+  expect(noBoat.includes('class="sail"')).toBe(false)
+  expect(noBoat.includes(' gust"')).toBe(true)
+  expect(noBoat.includes('#E3D4F4')).toBe(true)
+
+  // Still: no petals fall and no gust comes; clouds, mist, bokeh, the wheel
+  // and the shimmer stay drawn, at rest.
+  const still = sceneSvg(key, 2, SHIP, { ...DEFAULTS, motion: 'still' })
+
+  for (const petal of ['class="fa"', 'class="fb"', 'class="fc"', 'class="flip']) {
+    expect(still.includes(petal)).toBe(false)
+  }
+
+  expect(still.includes(' gust"')).toBe(false)
+  expect(still.includes('.drift,.mist,.spin,.bo,.shim{animation:none}')).toBe(true)
+
+  for (const part of ['class="drift"', 'class="mist"', 'class="spin"', 'class="bo"', 'class="shim"', 'class="sail"']) {
+    expect(still.includes(part)).toBe(true)
+  }
+
+  expect(all.includes('animation:none')).toBe(false)
+})
+
+test(
+  'the settings reach the backdrop',
+  { options: { grain: false, bokeh: false, boat: false, motion: 'still' } },
+  async ($, on) => {
+    on('clock.now', () => ({ value: NOW }))
+    on('state.get', (_, e) =>
+      e.plugin === 'sakura-spotify'
+        ? { value: { value: { shape: 'song-2', value: PLAYING }, version: 1 } }
+        : { value: { value: undefined, version: 0 } },
+    )
+
+    const svg = await drawBackdrop($)
+    expect(svg === sceneSvg(AT_REST, 2, AS_DRAWN, { grain: false, bokeh: false, boat: false, motion: 'still' })).toBe(true)
+    expect(svg.includes('class="grain"')).toBe(false)
+    expect(svg.includes('class="bo"')).toBe(false)
+    expect(svg.includes('class="sail"')).toBe(false)
+    expect(svg.includes('animation:none')).toBe(true)
+  },
+)
+
+test('with the strip off, what joins its row still draws', { options: { strip: false } }, async ($, on) => {
+  on('state.get', () => ({
+    value: { value: { shape: 'readings-1', value: READINGS }, version: 1 },
+  }))
+  on('clock.now', () => ({ value: NOW }))
+  on('ui.render', { component: 'AbovePrompt', plugin: 'sakura-hanami' }, ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text> │ ♪ drifting by: Hanami Dream</Text>
+  })
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await ui.find({ type: 'Text', text: /🎐/ })).toBeUndefined()
+    expect((await ui.find({ type: 'Text', text: /drifting by/ }))?.text).toBe(' │ ♪ drifting by: Hanami Dream')
+    await ui.unmount()
+  }
 })
 
 test('the strip shows chime, sill, cat and lanterns', () => {

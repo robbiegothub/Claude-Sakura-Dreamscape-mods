@@ -1,5 +1,14 @@
 # Claude Sakura Dreamscape mods
 
+![Time-lapse of the sakura dreamscape: petals drift and pause in the air, mist and bokeh float by, and a paper boat carrying the song title crosses the water](docs/dreamscape.gif)
+
+<p>
+  <img src="docs/scene-light.png" alt="The dreamscape in light mode: a pastel dawn sky, lanterns, a blossoming sakura branch with a paper slip, and a paper boat on misty water beside a frosted chat column" width="49%">
+  <img src="docs/scene-dark.png" alt="The dreamscape in dark mode: a moonlit violet sky, glowing lanterns, the sakura branch and the paper boat beside a frosted chat column" width="49%">
+</p>
+
+<sub>Renders of the backdrop scene with a mock chat column (light and dark); the real app's panels look slightly different.</sub>
+
 Two mods for [Claude Code](https://claude.com/claude-code) that turn the desktop app's Code tab into a soft, pastel dream of hanami, cherry-blossom viewing:
 
 - **sakura-hanami**, the dreamscape: a hazy dawn sky, hills and a ferris wheel fading into mist, still water and slow drifting petals. The scene quietly shows how your session is going:

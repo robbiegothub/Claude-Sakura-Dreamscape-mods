@@ -4,6 +4,24 @@ A pastel sakura dreamscape for the Claude Code desktop app. Behind the conversat
 
 Above the prompt, the Engawa strip sums it up in one line (hover it for the exact figures), and `/omikuji` draws a fortune slip with every figure spelled out. When the branch is nearly bare, close to auto-compaction, the strip shows a **🧹 compact** button that runs `/compact` for you (pressed mid-reply, it runs once the reply ends). With the sibling mod `sakura-spotify`, the song playing tints the light and sails across the water on a paper boat, which glides to its new place when you seek within the song.
 
+## Install
+
+At the prompt of a Claude Code terminal session:
+
+```
+/plugin install sakura-hanami --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+```
+
+Answer `y` to add the marketplace, then press Enter for the user scope.
+
+From a shell instead:
+
+```
+claude plugin install sakura-hanami --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+```
+
+In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `robbiegothub/Claude-Sakura-Dreamscape-mods`, then **Add plugin**. The optional `sakura-spotify` installs the same way and pairs with it.
+
 ## Settings
 
 In the desktop app, change these with `/sakura` (the Code tab has no `/plugin` config menu); in a terminal, `/sakura` or the `/plugin` config menu both work:

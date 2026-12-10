@@ -32,7 +32,7 @@ export type SceneKey = {
 }
 
 /**
- * The part of the sakura-spotify or sakura-music mod's song this scene reads: which of six
+ * The part of the sakura-spotify or sakura-apple-music mod's song this scene reads: which of six
  * light tints it takes, and what the paper boat carries and how far it has
  * come. Read only, and absent (null) whenever that mod is off, signed out or
  * nothing plays.
@@ -60,7 +60,7 @@ declare module 'claude-code' {
     'sakura-spotify': {
       song: Shaped<SceneSong | null>
     }
-    'sakura-music': {
+    'sakura-apple-music': {
       song: Shaped<SceneSong | null>
     }
   }

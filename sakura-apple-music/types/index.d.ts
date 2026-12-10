@@ -36,7 +36,7 @@ export type Playback = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'sakura-music': {
+    'sakura-apple-music': {
       /** Changes when the song does, and on a pause, a resume or a seek: never with each look. */
       song: Shaped<Song | null>
       playback: Shaped<Playback>

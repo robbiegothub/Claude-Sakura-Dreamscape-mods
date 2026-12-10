@@ -122,7 +122,7 @@ test('on Windows the song shows in the band, and a press on pause goes to PowerS
   let state = 'playing'
 
   on('command.register', () => ({ value: { command: 'am' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__sakura-music__apple_music' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__sakura-apple-music__apple_music' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.info', () => ({ value: { transcriptPath: '', platform: 'windows' as const } }))
   on('process.run', (_, e) => {
@@ -140,7 +140,7 @@ test('on Windows the song shows in the band, and a press on pause goes to PowerS
   await clock.advance(2_000)
 
   const ui = await $.ui.mount({
-    plugin: 'sakura-music',
+    plugin: 'sakura-apple-music',
     component: 'AbovePrompt',
     requestId: 'band',
     surface: 'desktop',
@@ -168,7 +168,7 @@ test('on a Mac the song shows in the band, and a press on pause asks the Music a
   let state = 'playing'
 
   on('command.register', () => ({ value: { command: 'am' } }))
-  on('tool.register', () => ({ value: { tool: 'mcp__sakura-music__apple_music' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__sakura-apple-music__apple_music' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.info', () => ({ value: { transcriptPath: '', platform: 'macos' as const } }))
   on('process.run', (_, e) => {
@@ -188,7 +188,7 @@ test('on a Mac the song shows in the band, and a press on pause asks the Music a
   await clock.advance(2_000)
 
   const ui = await $.ui.mount({
-    plugin: 'sakura-music',
+    plugin: 'sakura-apple-music',
     component: 'AbovePrompt',
     requestId: 'band',
     surface: 'desktop',

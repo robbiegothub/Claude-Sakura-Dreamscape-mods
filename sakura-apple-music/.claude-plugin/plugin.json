@@ -1,5 +1,5 @@
 {
-  "name": "sakura-music",
+  "name": "sakura-apple-music",
   "version": "0.1.0",
   "description": "What's playing in the Music app on this Mac, in a band above the prompt with pause, skip and a heart on hover, and a tool that lets Claude search your library, play from it and build playlists; with sakura-hanami, a paper boat carries the song across the water",
   "author": { "name": "PlatinumPawn", "url": "https://github.com/PlatinumPawn" },

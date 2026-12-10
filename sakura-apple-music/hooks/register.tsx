@@ -27,8 +27,8 @@ import type { Answer } from './music'
 const TOOL = 'apple_music'
 const CLOSED: Playback = { status: 'closed' }
 
-const song = atom({ plugin: 'sakura-music', key: 'song' } as const, null, { shape: 'song-1' })
-const playback = atom({ plugin: 'sakura-music', key: 'playback' } as const, CLOSED, { shape: 'playback-1' })
+const song = atom({ plugin: 'sakura-apple-music', key: 'song' } as const, null, { shape: 'song-1' })
+const playback = atom({ plugin: 'sakura-apple-music', key: 'playback' } as const, CLOSED, { shape: 'playback-1' })
 // The sakura-hanami strip, when that mod runs: the song joins its row.
 const sakuraReadings = atom({ plugin: 'sakura-hanami', key: 'readings' } as const, null, {
   shape: 'readings-1',
@@ -289,7 +289,7 @@ export const register: Register = (on, options) => {
     const say = (text: string) => ({ text, isTextDisplayOnly: true as const })
 
     if (os === null) {
-      return say('♫ sakura-music asks the Music app on a Mac or Windows; there is nothing for it to ask here.')
+      return say('♫ sakura-apple-music asks the Music app on a Mac or Windows; there is nothing for it to ask here.')
     }
 
     const asked = parseQuick(e.args)
@@ -320,7 +320,7 @@ export const register: Register = (on, options) => {
   })
 
   // Claude's tool: every action is one question to the Music app on this Mac.
-  on('tool.run', { tool: 'mcp__sakura-music__apple_music' }, async ($, e) => {
+  on('tool.run', { tool: 'mcp__sakura-apple-music__apple_music' }, async ($, e) => {
     if (os === null) {
       return { deny: 'The Music app can be asked only on a Mac or Windows.' }
     }

@@ -22,7 +22,7 @@ Two mods for [Claude Code](https://claude.com/claude-code) that turn the desktop
 
 - **sakura-desk**, optional: a quiet glance at your work in the same strip: the git branch and its changes, the pull request's checks, a focus timer, and what Claude is doing while it replies, with a soft chime when a long reply is done. `/snip` keeps prompt snippets, and `/desk notes` opens a pane with this project's notes and the session's bookmarks (`/mark`).
 
-- **sakura-music**, optional, macOS (on Windows, experimental: the song and play, pause, skip only): what's playing in the Music app (Apple Music), `♫ drifting by: title — artist`, in the same strip, with ⏮ ⏸ ⏭ and a ♡ on hover and `/am` words for the keyboard. It also gives Claude a tool, so you can ask for “something by Aoi” or “a playlist of my piano songs”. No account, key or sign-in: it asks the Music app on your Mac and nothing else, so it reaches the songs in your library and not the wider catalog. See [its README](sakura-music/README.md).
+- **sakura-apple-music**, optional, macOS (on Windows, experimental: the song and play, pause, skip only): what's playing in the Music app (Apple Music), `♫ drifting by: title — artist`, in the same strip, with ⏮ ⏸ ⏭ and a ♡ on hover and `/am` words for the keyboard. It also gives Claude a tool, so you can ask for “something by Aoi” or “a playlist of my piano songs”. No account, key or sign-in: it asks the Music app on your Mac and nothing else, so it reaches the songs in your library and not the wider catalog. See [its README](sakura-apple-music/README.md).
 
 Each mod works on its own; turn any of them off in `/plugin` without touching the others.
 

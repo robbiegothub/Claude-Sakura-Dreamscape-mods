@@ -1,4 +1,4 @@
-# sakura-music
+# sakura-apple-music
 
 What's playing in the Music app (Apple Music) on your Mac, in a band above the prompt:
 

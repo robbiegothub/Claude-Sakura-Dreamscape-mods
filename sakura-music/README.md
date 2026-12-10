@@ -33,7 +33,13 @@ It can search your library, list playlists and their songs, play a song or a pla
 
 - **Songs that aren't in your library.** The scripting interface reaches your library and not the Apple Music catalog: it can't search the catalog or add from it. Add a song in the Music app first, and then everything here works on it.
 - **The Up Next queue**, which the interface doesn't expose.
-- **Windows and Linux.** The band stays empty there.
+- **Linux.** The band stays empty there.
+
+## On Windows (experimental)
+
+The Apple Music app for Windows has no scripting interface, so there the mod reads the system's own media controls, the ones behind the keyboard's media keys. That gives the song in the band, the boat, and play, pause, skip and seek. It gives nothing of the library: no search, no playlists, no choosing a song, no volume and no heart.
+
+This part has not been run on a Windows machine yet. To try it: play a song in the Apple Music app, then type `/am`. It shows the song, or lists the players Windows has in its media controls if Apple Music is not among them.
 - A song whose file is gone, or that Apple no longer offers to stream, stays in your library but won't start. Each song the tool lists says whether it is available, so Claude leaves those out, and a play that doesn't start says so.
 
 ## Settings

@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { argvOf, isNewSong, moodOf, parseAnswer, parseQuick, readingOf, secondsOf, waitOf } from '../hooks/music'
+import { WINDOWS_BRIDGE } from '../hooks/bridge-windows'
+import { argvOf, isNewSong, moodOf, parseAnswer, parseQuick, readingOf, secondsOf, waitOf, windowsAsk } from '../hooks/music'
 import type { Song } from '../types'
 
 const PLAYING = {
@@ -99,6 +100,66 @@ test('a tool call becomes the bridge’s arguments, or says what is missing', ()
   expect('deny' in argvOf({ action: 'delete_everything' })).toBe(true)
   // A name is an argument, never part of the script: quotes and all.
   expect(argvOf({ action: 'create_playlist', playlist: '"); m.quit(); ("' })).toEqual({ argv: ['create', '"); m.quit(); ("'] })
+})
+
+test('on Windows only the song and its transport are asked for, as words on stdin', () => {
+  expect(windowsAsk(['status'])).toBe('status')
+  expect(windowsAsk(['next'])).toBe('next')
+  expect(windowsAsk(['seek', '90'])).toBe('seek 90')
+  // Nothing but a number rides along with seek.
+  expect(windowsAsk(['seek', '90; Remove-Item x'])).toBe(null)
+  expect(windowsAsk(['search', 'aoi', '25'])).toBe(null)
+  expect(windowsAsk(['volume', '40'])).toBe(null)
+  expect(windowsAsk(['create', 'Focus'])).toBe(null)
+  // The script travels as one argument: one line, with no double quote to be re-quoted.
+  expect(WINDOWS_BRIDGE.includes('"')).toBe(false)
+  expect(WINDOWS_BRIDGE.includes('\n')).toBe(false)
+})
+
+test('on Windows the song shows in the band, and a press on pause goes to PowerShell on stdin', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.parse('2026-12-09T12:00:00Z') })
+  const asked: string[] = []
+  let state = 'playing'
+
+  on('command.register', () => ({ value: { command: 'am' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__sakura-music__apple_music' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.info', () => ({ value: { transcriptPath: '', platform: 'windows' as const } }))
+  on('process.run', (_, e) => {
+    expect(e.argv.slice(0, 4)).toEqual(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command'])
+    asked.push(String(e.init?.stdin))
+
+    if (e.init?.stdin === 'pause') {
+      state = 'paused'
+    }
+
+    return { value: { exitCode: 0, stdout: JSON.stringify({ ...PLAYING, song: { ...PLAYING.song, favorited: false }, state }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(2_000)
+
+  const ui = await $.ui.mount({
+    plugin: 'sakura-music',
+    component: 'AbovePrompt',
+    requestId: 'band',
+    surface: 'desktop',
+    props: {
+      hasSurvey: false,
+      isCollapsed: false,
+      isWorking: false,
+      maxRows: 6,
+      bodyColumns: 120,
+      scroll: { offset: 0, bodyRows: 6 },
+      view: {},
+    },
+  })
+
+  expect((await ui.find({ type: 'Text', text: /drifting by/ }))?.text).toBe('♫ drifting by: Hanami Dream — Aoi')
+  await ui.press({ key: 'toggle' })
+  expect(asked.at(-1)).toBe('pause')
+  expect((await ui.find({ type: 'Text', text: /resting/ }))?.text).toBe('♫ resting: Hanami Dream — Aoi')
+  await ui.unmount()
 })
 
 test('on a Mac the song shows in the band, and a press on pause asks the Music app to pause', async ($, on) => {

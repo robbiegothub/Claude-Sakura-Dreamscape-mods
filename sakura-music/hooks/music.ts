@@ -299,3 +299,24 @@ export const TOOL_SCHEMA = {
 
 export const TOOL_DESCRIPTION =
   'Controls the Music app (Apple Music) on this Mac through its own scripting interface: what is playing, play, pause, skip, seek, volume and favorite; search the person’s library, list playlists and their songs, play a song or playlist, create a playlist and add library songs to it. It reaches only songs already in the person’s library: it cannot search or add from the Apple Music catalog, so for a song search_library does not find, say it must first be added in the Music app. Each listed song has `available`: one that is false will not play (its file is gone or it is no longer streamed), so leave it out of what you play or add. Answers `running: false` when the Music app is closed; open_app opens it.'
+
+/**
+ * On Windows the mod reaches the Apple Music app through the system's media
+ * controls alone: the song, and play, pause, skip and seek. The words for
+ * the Windows bridge's stdin, or null for what only a Mac can do.
+ */
+export function windowsAsk(argv: readonly string[]): string | null {
+  const [verb = '', value] = argv
+
+  if (verb === 'seek') {
+    return Number.isFinite(Number(value)) && Number(value) >= 0 ? `seek ${Number(value)}` : null
+  }
+
+  return ['status', 'play', 'pause', 'next', 'previous'].includes(verb) ? verb : null
+}
+
+export const WINDOWS_ONLY =
+  'On Windows this mod can show the song and play, pause, skip and seek; the library, playlists, volume and favorites need a Mac.'
+
+export const WINDOWS_TOOL_DESCRIPTION =
+  'Controls the Apple Music app on this Windows machine through the system media controls. Only these actions work here: now_playing, play, pause, next, previous, seek. It cannot search, play a chosen song or playlist, build playlists, set volume or favorite; say so if asked. Answers `running: false` when the Apple Music app is not playing anything Windows can see.'

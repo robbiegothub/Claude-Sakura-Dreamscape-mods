@@ -4,6 +4,7 @@ import type { EngineInterface, PluginOptions, Register, RenderInput } from 'clau
 import type { Playback } from '../types'
 
 import { BRIDGE } from './bridge'
+import { WINDOWS_ARGV } from './bridge-windows'
 import {
   argvOf,
   fitWords,
@@ -17,6 +18,9 @@ import {
   TOOL_DESCRIPTION,
   TOOL_SCHEMA,
   waitOf,
+  WINDOWS_ONLY,
+  WINDOWS_TOOL_DESCRIPTION,
+  windowsAsk,
 } from './music'
 import type { Answer } from './music'
 
@@ -37,8 +41,9 @@ const settingsOf = (options: PluginOptions | undefined): Settings => ({
   joinStrip: options?.joinStrip !== false,
 })
 
-// The Music app answers Apple events on macOS alone.
-let isMac = false
+// Where the mod runs: the Music app's scripting on a Mac, the system's media
+// controls on Windows, and nothing to ask anywhere else.
+let os: 'mac' | 'windows' | null = null
 let timer: { cancel: () => void } | undefined
 /** Whether the song has drawn in the sakura-hanami strip yet, this load. */
 let hasJoined = false
@@ -49,6 +54,16 @@ let hasJoined = false
  */
 async function ask($: EngineInterface, argv: readonly string[]): Promise<Answer | null> {
   try {
+    if (os === 'windows') {
+      const words = windowsAsk(argv)
+
+      if (words === null) {
+        return { running: true, error: WINDOWS_ONLY }
+      }
+
+      return parseAnswer((await $.process.run(WINDOWS_ARGV, { stdin: words, timeoutMs: 20_000 })).stdout)
+    }
+
     const done = await $.process.run(['osascript', '-l', 'JavaScript', '-e', BRIDGE, ...argv], { timeoutMs: 20_000 })
 
     return parseAnswer(done.stdout)
@@ -105,8 +120,19 @@ async function act($: EngineInterface, argv: readonly string[]): Promise<Answer 
 const clock = (ms: number): string => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`
 
 async function statusOf($: EngineInterface): Promise<string> {
-  const pb = await keep($, await ask($, ['status']))
+  const answer = await ask($, ['status'])
+  const pb = await keep($, answer)
   const now = await read($, song)
+
+  if (now === null && os === 'windows') {
+    const seen = Array.isArray(answer?.sources) ? answer.sources.join(', ') : ''
+
+    return pb.status === 'problem'
+      ? `♫ ${pb.detail}.`
+      : pb.status === 'closed'
+        ? `♫ Windows has no Apple Music song in its media controls. Players it has there now: ${seen === '' ? 'none' : seen}.`
+        : '♫ The Apple Music app is open with no song loaded.'
+  }
 
   if (now === null) {
     return pb.status === 'closed'
@@ -120,8 +146,7 @@ async function statusOf($: EngineInterface): Promise<string> {
     `♫ ${lineOf(now)}`,
     '',
     `place     ${clock(now.progressMs)} of ${clock(now.durationMs)}`,
-    `favorite  ${pb.favorited === true ? 'yes ♥' : 'no'}`,
-    `volume    ${pb.volume ?? '?'}%`,
+    ...(os === 'windows' ? [] : [`favorite  ${pb.favorited === true ? 'yes ♥' : 'no'}`, `volume    ${pb.volume ?? '?'}%`]),
     '',
     '/am help lists the words.',
   ].join('\n')
@@ -159,13 +184,15 @@ async function part($: EngineInterface, e: RenderInput<'AbovePrompt'>, isJoined:
           <Button key="toggle" plain label={now.isPlaying ? '⏸' : '▶'} onPress={press([now.isPlaying ? 'pause' : 'play'])} />
           <Text> </Text>
           <Button key="next" plain label="⏭" onPress={press(['next'])} />
-          <Text> </Text>
-          <Button
-            key="favorite"
-            plain
-            label={pb.favorited === true ? '♥' : '♡'}
-            onPress={press(['favorite', pb.favorited === true ? 'off' : 'on'])}
-          />
+          {os === 'mac' && <Text> </Text>}
+          {os === 'mac' && (
+            <Button
+              key="favorite"
+              plain
+              label={pb.favorited === true ? '♥' : '♡'}
+              onPress={press(['favorite', pb.favorited === true ? 'off' : 'on'])}
+            />
+          )}
         </Box>
       </Box>
       <Text dimColor={!now.isPlaying} wrap="truncate-end">
@@ -181,7 +208,9 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
 
-    isMac = (await $.session.info()).platform === 'macos'
+    const { platform } = await $.session.info()
+
+    os = platform === 'macos' ? 'mac' : platform === 'windows' ? 'windows' : null
 
     await $.command.register({
       name: 'am',
@@ -190,7 +219,7 @@ export const register: Register = (on, options) => {
       immediate: true,
     })
 
-    if (!isMac) {
+    if (os === null) {
       await update($, playback, () => ({ status: 'unsupported' as const }))
 
       return started
@@ -199,7 +228,7 @@ export const register: Register = (on, options) => {
     await $.tool.register({
       name: TOOL,
       title: 'Apple Music',
-      description: TOOL_DESCRIPTION,
+      description: os === 'windows' ? WINDOWS_TOOL_DESCRIPTION : TOOL_DESCRIPTION,
       inputSchema: TOOL_SCHEMA,
       isDeferred: false,
     })
@@ -210,7 +239,7 @@ export const register: Register = (on, options) => {
 
   // Back at the keyboard: look now, not at the end of a quiet wait.
   on('prompt.submit', ($, e, next) => {
-    if (isMac) {
+    if (os !== null) {
       schedule($, 300)
     }
 
@@ -259,8 +288,8 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'am' }, async ($, e) => {
     const say = (text: string) => ({ text, isTextDisplayOnly: true as const })
 
-    if (!isMac) {
-      return say('♫ sakura-music asks the Music app on a Mac; there is nothing for it to ask here.')
+    if (os === null) {
+      return say('♫ sakura-music asks the Music app on a Mac or Windows; there is nothing for it to ask here.')
     }
 
     const asked = parseQuick(e.args)
@@ -280,7 +309,11 @@ export const register: Register = (on, options) => {
     }
 
     if (!answer.running) {
-      return say('♫ The Music app is closed. /am open opens it.')
+      return say(
+        os === 'windows'
+          ? '♫ Windows has no Apple Music song in its media controls. /am says what it has there.'
+          : '♫ The Music app is closed. /am open opens it.',
+      )
     }
 
     return say(answer.error === undefined ? asked.said : `♫ The Music app said no: ${answer.error}`)
@@ -288,8 +321,8 @@ export const register: Register = (on, options) => {
 
   // Claude's tool: every action is one question to the Music app on this Mac.
   on('tool.run', { tool: 'mcp__sakura-music__apple_music' }, async ($, e) => {
-    if (!isMac) {
-      return { deny: 'The Music app can be asked only on a Mac.' }
+    if (os === null) {
+      return { deny: 'The Music app can be asked only on a Mac or Windows.' }
     }
 
     const asked = argvOf(e as unknown as Record<string, unknown>)

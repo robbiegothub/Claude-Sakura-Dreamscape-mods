@@ -19,6 +19,11 @@
       "name": "sakura-desk",
       "source": "./sakura-desk",
       "description": "A quiet glance at your work in the sakura strip: the git branch and its changes, the pull request's checks, a focus timer and what Claude is doing; with prompt snippets, notes and bookmarks"
+    },
+    {
+      "name": "sakura-music",
+      "source": "./sakura-music",
+      "description": "What's playing in the Music app on a Mac in a band above the prompt, with pause, skip and a heart on hover, and a tool that lets Claude play from your library and build playlists; no account or sign-in"
     }
   ]
 }

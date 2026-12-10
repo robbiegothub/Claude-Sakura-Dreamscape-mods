@@ -1,0 +1,22 @@
+{
+  "name": "sakura-music",
+  "version": "0.1.0",
+  "description": "What's playing in the Music app on this Mac, in a band above the prompt with pause, skip and a heart on hover, and a tool that lets Claude search your library, play from it and build playlists; with sakura-hanami, a paper boat carries the song across the water",
+  "author": { "name": "PlatinumPawn", "url": "https://github.com/PlatinumPawn" },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "band": {
+      "type": "boolean",
+      "title": "Now-playing band",
+      "description": "Show the song in a band above the prompt. Off, the mod still follows the Music app for the sakura scene's boat and tint, and /am still works",
+      "default": true
+    },
+    "joinStrip": {
+      "type": "boolean",
+      "title": "Join the sakura strip",
+      "description": "With the sakura-hanami mod on, show the song in its strip as one band. Off, the song keeps a row of its own",
+      "default": true
+    }
+  }
+}

@@ -45,6 +45,9 @@ let previewTimer: { cancel: () => void } | undefined
 // a pause, a resume or a seek, so the backdrop redraws only then: with the
 // song's tint, its paper boat, and one petal gust as a song begins.
 const song = atom({ plugin: 'sakura-spotify', key: 'song' } as const, null, { shape: 'song-2' })
+// The sakura-music mod's song (the Music app on a Mac), read the same way when
+// sakura-spotify has none.
+const musicSong = atom({ plugin: 'sakura-music', key: 'song' } as const, null, { shape: 'song-1' })
 
 const FORTUNES = [
   'Fresh buds. Plenty of room to wander.',
@@ -451,7 +454,7 @@ export const register: Register = (on, options) => {
 
     const { Svg } = $.ui.resolve(e)
     const key = await read($, scene)
-    const playing = await read($, song).catch(() => null)
+    const playing = (await read($, song).catch(() => null)) ?? (await read($, musicSong).catch(() => null))
     const mood = typeof playing?.mood === 'number' ? playing.mood : null
     const now = await $.clock.now()
     const ship = glideOf(playing === null ? null : boatOf(playing, now), now)

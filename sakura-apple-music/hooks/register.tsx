@@ -339,6 +339,7 @@ export const register: Register = (on, options) => {
       }
     }
 
-    return answer.error === undefined ? { result: answer } : { deny: answer.error }
+    // A registered tool answers text: the bridge's JSON, as the model reads it.
+    return answer.error === undefined ? { result: JSON.stringify(answer) } : { deny: answer.error }
   })
 }

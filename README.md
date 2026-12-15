@@ -43,6 +43,7 @@ At the prompt of a Claude Code terminal session:
 /plugin install sakura-hanami --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
 /plugin install sakura-spotify --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
 /plugin install sakura-desk --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+/plugin install sakura-apple-music --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
 ```
 
 Answer `y` to add the marketplace, then press Enter for the user scope.
@@ -53,6 +54,7 @@ From a shell instead:
 claude plugin install sakura-hanami --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
 claude plugin install sakura-spotify --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
 claude plugin install sakura-desk --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+claude plugin install sakura-apple-music --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
 ```
 
 In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `robbiegothub/Claude-Sakura-Dreamscape-mods`, then **Add plugin**.

@@ -8,6 +8,24 @@ What's playing in the Music app (Apple Music) on your Mac, in a band above the p
 
 Hover it for ⏮ ⏸ ⏭ and a ♡. With sakura-hanami on, the song joins its strip, a paper boat carries the title across the water, and each song tints the light. It works on its own too, and does not need sakura-spotify.
 
+## Install
+
+At the prompt of a Claude Code terminal session:
+
+```
+/plugin install sakura-apple-music --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+```
+
+Answer `y` to add the marketplace, then press Enter for the user scope.
+
+From a shell instead:
+
+```
+claude plugin install sakura-apple-music --marketplace robbiegothub/Claude-Sakura-Dreamscape-mods
+```
+
+In the desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `robbiegothub/Claude-Sakura-Dreamscape-mods`, then **Add plugin**.
+
 ## No sign-in
 
 There is no account to connect, no key and nothing stored. The mod asks the Music app on your Mac through the app's own scripting interface (the one AppleScript uses) and talks to nothing else: no request leaves your computer. The first time, macOS asks whether Claude may control Music; allow it once and it is remembered for every later session. To change your mind: System Settings → Privacy & Security → Automation.

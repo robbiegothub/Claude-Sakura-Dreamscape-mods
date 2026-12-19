@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionContextUsage, SessionRateLimit } from 'claude-code'
 
-import type { Limit, Preview, Readings, SceneKey, SceneSong, Stage } from '../types'
+import type { HanamiScene, Limit, Preview, Readings, SceneKey, SceneSong, Stage } from '../types'
 
 import { parseSakura, sakuraHelp } from './command'
 import { blessingOf, dayOf, greetDay, headlineOf, watchMorning } from './greetings'
@@ -54,6 +54,16 @@ const FORTUNES = [
   'Petals falling. Finish the thought at hand.',
   'Nearly bare. A good time to /compact or start anew.',
 ] as const
+
+// The scene as the backdrop last drew it, which `$.hanami.scene()` answers.
+let drawing: HanamiScene | null = null
+
+/** Whether a drawing holds an Svg: a scene a mod beneath drew, not the engine's empty backdrop. */
+function hasSvg(node: unknown): boolean {
+  const { type, children } = (node ?? {}) as { type?: unknown; children?: unknown }
+
+  return type === 'Svg' || (Array.isArray(children) && children.some(hasSvg))
+}
 
 // Where auto-compaction lands, in tokens, for the model it was measured for.
 let compactAt: { model: string; tokens: number } | undefined
@@ -381,6 +391,16 @@ export const register: Register = (on, options) => {
   let settings = settingsOf(options)
   current = settings
 
+  // `$.hanami.scene()`: the scene as the backdrop is drawing it right now, for
+  // a mod beneath this one that draws the scene its own way (sakura-clawd adds
+  // its crabs). With it, the two work in either load order: a mod that calls
+  // `$.hanami` sits above this one, and if it's beneath after all, it draws
+  // from this and the backdrop takes its drawing.
+  on('engine.create', async ($, e, next) => {
+    const beneath = await next(e)
+    return { ...beneath, hanami: { scene: async () => drawing } }
+  })
+
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
@@ -455,8 +475,18 @@ export const register: Register = (on, options) => {
     const mood = typeof playing?.mood === 'number' ? playing.mood : null
     const now = await $.clock.now()
     const ship = glideOf(playing === null ? null : boatOf(playing, now), now)
+    const own = { source: sceneSvg(key, mood, ship, settings, now), alt: sceneAlt(key, mood, ship, settings) }
 
-    return <Svg source={sceneSvg(key, mood, ship, settings, now)} alt={sceneAlt(key, mood, ship, settings)} />
+    // A mod beneath may draw this scene its own way, from `$.hanami.scene()`
+    // (sakura-clawd and its crabs); its drawing wins. Nothing beneath: ours.
+    drawing = own
+    const below = await next(e)
+
+    if (hasSvg(below)) {
+      return below
+    }
+
+    return <Svg source={own.source} alt={own.alt} />
   })
 
   // The Engawa strip above the prompt; its exact figures show on hover. Hidden

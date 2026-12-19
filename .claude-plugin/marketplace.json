@@ -19,6 +19,11 @@
       "name": "sakura-desk",
       "source": "./sakura-desk",
       "description": "A quiet glance at your work in the sakura strip: the git branch and its changes, the pull request's checks, a focus timer and what Claude is doing; with prompt snippets, notes and bookmarks"
+    },
+    {
+      "name": "sakura-clawd",
+      "source": "./sakura-clawd",
+      "description": "Clawd moves in: crabs on the shore, in the water, on the boat and in the sky, a pet Clawd that follows your mouse, and a Clawd bar above the message box with the meters and the song"
     }
   ]
 }

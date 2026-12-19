@@ -25,6 +25,7 @@ import {
   settingsOf,
 } from '../hooks/spotify'
 import { isTokenSafe, keychainAddLine, schemeFor } from '../hooks/vault'
+import { holdsClawdBar } from '../hooks/register'
 
 import { BAND, CALLBACK, CLIENT_ID, json, looks, memoryStore, playingSession, quickSession, runCommand, SONG, TRACK } from './kit'
 
@@ -687,3 +688,12 @@ test('settings: sign-in hint off shows nothing while signed out', { options: { s
 // joinStrip is read by the hook on sakura-hanami's own row, which the kit does
 // not draw (it runs this mod alone), so that join is checked in a session; its
 // value and default are checked above with the others.
+
+test('sakura-clawd’s bar is told apart from the sakura strip, however deep it sits', () => {
+  const clawd = { type: 'Box', props: { key: 'clawd-band' }, children: [] }
+
+  expect(holdsClawdBar(clawd)).toBe(true)
+  expect(holdsClawdBar({ type: 'Box', props: {}, children: [{ type: 'Box', props: { key: 'x' }, children: [clawd] }] })).toBe(true)
+  expect(holdsClawdBar({ type: 'Box', props: { key: 'engawa' }, children: [{ type: 'Text', props: {}, children: ['sakura strip'] }] })).toBe(false)
+  expect(holdsClawdBar(null)).toBe(false)
+})

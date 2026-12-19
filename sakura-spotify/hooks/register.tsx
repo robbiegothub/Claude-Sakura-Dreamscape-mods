@@ -77,6 +77,16 @@ const sakuraReadings = atom({ plugin: 'sakura-hanami', key: 'readings' } as cons
 /** Whether the song has drawn in the sakura-hanami strip yet, this load. */
 let hasJoined = false
 
+/**
+ * Whether a row holds sakura-clawd's bar, which draws the song and its buttons
+ * itself: the song stays out of it, whichever of the two mods runs first.
+ */
+export function holdsClawdBar(node: unknown): boolean {
+  const { props, children } = (node ?? {}) as { props?: { key?: unknown }; children?: unknown }
+
+  return props?.key === 'clawd-band' || (Array.isArray(children) && children.some(holdsClawdBar))
+}
+
 // --------------------------------------------------------------- sign-in
 
 async function beginSignIn($: EngineInterface, clientId: string): Promise<string> {
@@ -420,9 +430,12 @@ export const register: Register = (on, options) => {
       return beneath
     }
 
-    const joined = await part($, e, true)
+    // sakura-clawd's bar already shows the song: it counts as joined, so the
+    // own row steps aside too, and the song isn't drawn twice.
+    const isClawds = holdsClawdBar(beneath)
+    const joined = isClawds ? null : await part($, e, true)
 
-    if (joined === null) {
+    if (joined === null && !isClawds) {
       return beneath
     }
 
@@ -430,6 +443,10 @@ export const register: Register = (on, options) => {
     if (!hasJoined) {
       hasJoined = true
       $.ui.invalidate('ui.render')
+    }
+
+    if (joined === null) {
+      return beneath
     }
 
     const { Box } = $.ui.resolve(e)

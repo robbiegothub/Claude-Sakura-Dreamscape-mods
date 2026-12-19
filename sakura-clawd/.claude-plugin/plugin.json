@@ -1,0 +1,8 @@
+{
+  "name": "sakura-clawd",
+  "version": "0.20.1",
+  "description": "Clawd all over the sakura-hanami scene: crabs on the shore, in the water, on the boat and in the sky, a pet Clawd that follows your mouse, and a Clawd bar above the message box in place of the sakura one.",
+  "author": { "name": "BU-owo", "url": "https://github.com/BU-owo" },
+  "types": "./types/index.d.ts",
+  "dependencies": ["sakura-hanami"]
+}

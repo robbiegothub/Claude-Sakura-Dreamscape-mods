@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import type { Engine } from 'claude-code/testing'
+import type { Engine, Plugin } from 'claude-code/testing'
 import type { On, ThemeSetArgs } from 'claude-code'
 
 import { parseSakura } from '../hooks/command'
@@ -590,4 +590,37 @@ test('the glide draws as one eased move, and not when motion is still', () => {
   expect(sceneSvg(key, 1, SHIP, DEFAULTS, 0).includes('animation:gl')).toBe(false)
   expect(sceneSvg(key, 1, { ...GLIDING, glideAgoMs: GLIDE_MS }, DEFAULTS, 0).includes('animation:gl')).toBe(false)
   expect(sceneSvg(key, 1, GLIDING, { ...DEFAULTS, motion: 'still' }, 0).includes('animation:gl')).toBe(false)
+})
+
+// Stands in for sakura-clawd, in whichever load order: above, it adds its mark
+// to the scene that comes from beneath; beneath, nothing has drawn yet, and it
+// takes the scene from `$.hanami.scene()`. Either way the backdrop shows its
+// drawing. It loads on its own, so it names nothing from this file.
+const clawd: Plugin = {
+  name: 'sakura-clawd',
+  register: on => {
+    on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
+      const beneath = await next(e)
+      const base = beneath.type === 'Svg' ? beneath.props : await $.hanami.scene({})
+
+      if (base === null) {
+        return beneath
+      }
+
+      const { Svg } = $.ui.resolve(e)
+      const close = base.source.lastIndexOf('</svg>')
+
+      return <Svg source={`${base.source.slice(0, close)}<g id="crab"/></svg>`} alt={`${base.alt} A crab.`} />
+    })
+  },
+}
+
+test('a mod that draws the scene its own way gets its drawing shown, in either load order', { plugins: [clawd] }, async ($, on) => {
+  on('clock.now', () => ({ value: NOW }))
+  on('state.get', () => ({ value: { value: undefined, version: 0 } }))
+
+  const svg = await drawBackdrop($)
+
+  expect(svg.includes('<g id="crab"/></svg>')).toBe(true)
+  expect(svg.startsWith(sceneSvg(AT_REST, null, null, DEFAULTS, NOW).replace(/<\/svg>$/, ''))).toBe(true)
 })

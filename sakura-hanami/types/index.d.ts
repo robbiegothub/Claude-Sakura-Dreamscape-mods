@@ -49,7 +49,20 @@ export type SceneSong = {
   isPlaying: boolean
 }
 
+/** The scene as sakura-hanami's backdrop is drawing it: its Svg source and words for it. */
+export type HanamiScene = { source: string; alt: string }
+
+/** `$.hanami`: what sakura-hanami offers other mods. */
+export type Hanami = {
+  /** The scene as the backdrop is drawing it now, or null before its first draw. */
+  scene(e?: Record<string, never>): Promise<HanamiScene | null>
+}
+
 declare module 'claude-code' {
+  interface EngineInterface {
+    hanami: Hanami
+  }
+
   interface PluginState {
     'sakura-hanami': {
       readings: Shaped<Readings | null>
